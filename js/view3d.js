@@ -36,39 +36,64 @@
       this.lines = []; this.block = null; this.seg = null;
     }
 
-    async load(track, progress) {
+    async load(track, style, progress) {
       const id = this.loading = (this.loading || 0) + 1;
       const w = Math.min(...track.lon), e = Math.max(...track.lon), s = Math.min(...track.lat), n = Math.max(...track.lat);
       const mid = (s + n) / 2, kLat = 1 / 111195, kLon = kLat / Math.cos(mid * Math.PI / 180);
       const half = Math.max((e - w) / kLon, (n - s) / kLat) / 2, m = half + Math.max(3500, half * 0.35);
       const cLon = (w + e) / 2;
-      const land = await Terrain.load({ w: cLon - m * kLon, e: cLon + m * kLon, s: mid - m * kLat, n: mid + m * kLat }, progress);
+      const box = { w: cLon - m * kLon, e: cLon + m * kLon, s: mid - m * kLat, n: mid + m * kLat };
+      const land = await Terrain.heights(box, progress).catch(() => null);
       if (id !== this.loading) return null;
       this.clear();
-      this.track = track; this.land = land;
-      this.mpp = Terrain.metresPerPixel(mid);
-      this.cx = Terrain.px(cLon); this.cy = Terrain.py(mid);
+      this.track = track; this.land = land; this.style = null;
+      const z = this.z = land ? land.z : 12;
+      this.mpp = Terrain.metresPerPixel(mid, z);
+      this.cx = Terrain.px(cLon, z); this.cy = Terrain.py(mid, z);
       this.radius = m;
-      if (land) this.buildLand(land.grid); else this.buildPlain();
+      this.labels = [];
+      if (land) this.buildLand(land); else this.buildPlain();
       this.buildTrack();
-      this.labels = land ? land.names : [];
       this.home();
-      return { land: !!land, whole: !!land && land.whole };
+      if (land) Terrain.names(box).then(n => { if (id === this.loading) { this.labels = n; this.moved = true; } });
+      return { land: !!land };
     }
 
-    X(lon) { return (Terrain.px(lon) - this.cx) * this.mpp; }
-    Z(lat) { return (Terrain.py(lat) - this.cy) * this.mpp; }
-    ground(lat, lon) { return this.land ? this.land.grid.at(lat, lon) : this.floor; }
-    groundXZ(x, z) { return this.land ? this.land.grid.height(x / this.mpp + this.cx, z / this.mpp + this.cy) : this.floor; }
+    // Puts a map picture on the land. Resolves false if another choice overtook this one.
+    async setStyle(style, progress) {
+      if (!this.land || style === this.style) return true;
+      const id = this.dressing = (this.dressing || 0) + 1, T = root.THREE, land = this.land;
+      let tex;
+      if (style === 'relief') tex = this.relief(land);
+      else {
+        const pic = await Terrain.picture(style, land, progress);
+        if (id !== this.dressing || land !== this.land) return false;
+        tex = new T.CanvasTexture(pic); tex.flipY = false;
+      }
+      this.skin.map?.dispose(); this.skin.map = this.smooth(tex); this.skin.needsUpdate = true;
+      const dark = style === 'satellite';
+      this.lift.value = dark ? 0.66 : 1;
+      this.trace.color.set(dark ? 0xffffff : 0x10242b); this.trace.opacity = dark ? 0.6 : 0.45;
+      this.style = style; this.named = Terrain.STYLES[style].names; this.moved = true;
+      return true;
+    }
 
-    buildLand(g) {
-      const T = root.THREE, { w, h } = g, mpp = this.mpp;
-      const x0 = (g.x0 - this.cx) * mpp, z0 = (g.y0 - this.cy) * mpp, W = w * mpp, H = h * mpp;
+    X(lon) { return (Terrain.px(lon, this.z) - this.cx) * this.mpp; }
+    Z(lat) { return (Terrain.py(lat, this.z) - this.cy) * this.mpp; }
+    ground(lat, lon) { return this.land ? this.land.at(lat, lon) : this.floor; }
+    groundXZ(x, z) { return this.land ? this.land.height(x / this.mpp + this.cx, z / this.mpp + this.cy) : this.floor; }
+
+    smooth(tex) {
+      const T = root.THREE;
+      return Object.assign(tex, { magFilter: T.LinearFilter, minFilter: T.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: Math.min(8, this.r.capabilities.getMaxAnisotropy()), needsUpdate: true });
+    }
+
+    relief(g) {
+      const T = root.THREE, { w, h } = g, mpp = this.mpp, W = w * mpp, H = h * mpp;
       // Picture: height tint, light from the north-west, contour lines.
       const k = Math.min(4, 1400 / Math.max(w, h)), tw = Math.round(w * k), th = Math.round(h * k);
       const hs = new Float32Array(tw * th);
-      let lo = Infinity;
-      for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) { const v = g.height(g.x0 + (i + 0.5) / k, g.y0 + (j + 0.5) / k); hs[j * tw + i] = v; if (v < lo) lo = v; }
+      for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) { const v = g.height(g.x0 + (i + 0.5) / k, g.y0 + (j + 0.5) / k); hs[j * tw + i] = v; }
       const cell = mpp / k, gap = Math.max(W, H) > 45000 ? 500 : 100, rgba = new Uint8Array(tw * th * 4);
       for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) {
         const p = j * tw + i, v = hs[p];
@@ -87,10 +112,15 @@
         }
         rgba[p * 4] = Math.min(255, c[0] * s); rgba[p * 4 + 1] = Math.min(255, c[1] * s); rgba[p * 4 + 2] = Math.min(255, c[2] * s * 1.02); rgba[p * 4 + 3] = 255;
       }
-      const tex = new T.DataTexture(rgba, tw, th, T.RGBAFormat);
-      Object.assign(tex, { magFilter: T.LinearFilter, minFilter: T.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: Math.min(8, this.r.capabilities.getMaxAnisotropy()), needsUpdate: true });
+      return new T.DataTexture(rgba, tw, th, T.RGBAFormat);
+    }
 
-      const n = Math.max(2, Math.min(420, Math.max(w, h) * 2)), nx = Math.max(2, Math.round(n * w / Math.max(w, h))), ny = Math.max(2, Math.round(n * h / Math.max(w, h)));
+    buildLand(g) {
+      const T = root.THREE, { w, h } = g, mpp = this.mpp;
+      const x0 = (g.x0 - this.cx) * mpp, z0 = (g.y0 - this.cy) * mpp, W = w * mpp, H = h * mpp;
+      let lo = Infinity;
+      for (const v of g.data) if (v < lo) lo = v;
+      const n = Math.max(2, Math.min(480, Math.max(w, h) * 2)), nx = Math.max(2, Math.round(n * w / Math.max(w, h))), ny = Math.max(2, Math.round(n * h / Math.max(w, h)));
       const pos = new Float32Array((nx + 1) * (ny + 1) * 3), uv = new Float32Array((nx + 1) * (ny + 1) * 2), idx = new Uint32Array(nx * ny * 6);
       for (let j = 0, p = 0; j <= ny; j++) for (let i = 0; i <= nx; i++, p++) {
         pos[p * 3] = x0 + W * i / nx; pos[p * 3 + 1] = g.height(g.x0 + w * i / nx, g.y0 + h * j / ny); pos[p * 3 + 2] = z0 + H * j / ny;
@@ -99,7 +129,14 @@
       for (let j = 0, q = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const a = j * (nx + 1) + i, b = a + nx + 1; idx.set([a, b, a + 1, a + 1, b, b + 1], q); q += 6; }
       const geo = new T.BufferGeometry();
       geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setAttribute('uv', new T.BufferAttribute(uv, 2)); geo.setIndex(new T.BufferAttribute(idx, 1));
-      this.scene.add(new T.Mesh(geo, new T.MeshBasicMaterial({ map: tex })));
+      this.skin = new T.MeshBasicMaterial({ map: this.smooth(this.relief(g)) });
+      this.lift = { value: 1 }; // brightens the satellite picture, which is dark by nature
+      this.skin.onBeforeCompile = s => {
+        s.uniforms.lift = this.lift;
+        s.fragmentShader = 'uniform float lift;\n' + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n  diffuseColor.rgb = pow(diffuseColor.rgb, vec3(lift));');
+      };
+      this.style = 'relief'; this.named = true;
+      this.scene.add(new T.Mesh(geo, this.skin));
 
       // Cut sides, so the land reads as a block and not a sheet.
       const base = lo - Math.max(300, this.radius * 0.05), side = [];
@@ -160,7 +197,8 @@
       const wg = new T.BufferGeometry(); wg.setAttribute('position', new T.Float32BufferAttribute(wall, 3));
       const wm = new T.Mesh(wg, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1, side: T.DoubleSide, depthWrite: false }));
       wm.renderOrder = 1; this.scene.add(wm);
-      this.line(g, null, 2.5, { color: 0x10242b, opacity: 0.45, depthWrite: false }).renderOrder = 2;
+      const trace = this.line(g, null, 2.5, { color: 0x10242b, opacity: 0.45, depthWrite: false });
+      trace.renderOrder = 2; this.trace = trace.material;
       this.line(p, null, 6, { color: 0x10242b, opacity: 0.75, depthWrite: false }).renderOrder = 3;
       this.line(p, c, 3.4, {}).renderOrder = 5;
       if (this.span) this.setVideo(...this.span);
@@ -251,9 +289,10 @@
 
       ctx.setTransform(this.k, 0, 0, this.k, 0, 0); ctx.clearRect(0, 0, this.w, this.h);
       ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
+      const dark = this.style === 'satellite';
       for (const l of this.shown) {
         ctx.font = `600 ${l.peak ? 14 : 15}px ${FONT}`; ctx.textAlign = 'center'; ctx.lineWidth = 3.5;
-        ctx.strokeStyle = l.peak ? 'rgba(255,255,255,.8)' : 'rgba(6,18,24,.7)'; ctx.fillStyle = l.peak ? '#10242b' : '#fff';
+        ctx.strokeStyle = l.peak && !dark ? 'rgba(255,255,255,.8)' : 'rgba(6,18,24,.75)'; ctx.fillStyle = l.peak && !dark ? '#10242b' : '#fff';
         ctx.strokeText(l.text, l.x, l.y - 9); ctx.fillText(l.text, l.x, l.y - 9);
         ctx.beginPath();
         if (l.peak) { ctx.moveTo(l.x, l.y - 6); ctx.lineTo(l.x + 4, l.y + 1); ctx.lineTo(l.x - 4, l.y + 1); ctx.closePath(); } else ctx.arc(l.x, l.y, 3, 0, 7);
@@ -280,7 +319,7 @@
     pickLabels() {
       const out = [], boxes = [], c = this.cam.position, want = Math.max(6, Math.round(this.w * this.h / 21000));
       const cand = [];
-      for (const n of this.labels) {
+      if (this.named) for (const n of this.labels) {
         n.wx ??= this.X(n.lon); n.wz ??= this.Z(n.lat); n.wy ??= this.ground(n.lat, n.lon) + 15;
         const p = this.project(n.wx, n.wy, n.wz);
         if (!p || p[0] < 30 || p[0] > this.w - 30 || p[1] < 24 || p[1] > this.h - 6) continue;

@@ -4,7 +4,7 @@
   const STORE = 'flight-overlay-options';
   const LABELS = { altitude: 'Altitude', climb: 'Climb rate', speed: 'Speed, heading', glide: 'Glide ratio', map: 'Track map', profile: 'Altitude profile', clock: 'Clock, airtime' };
 
-  let opts = { ...DEFAULTS, short: '1080' };
+  let opts = { ...DEFAULTS, short: '1080', mapStyle: 'satellite' };
   try { opts = { ...opts, ...JSON.parse(localStorage.getItem(STORE) || '{}') }; } catch {}
 
   const video = $('video'), view = $('view'), line = $('line');
@@ -73,7 +73,7 @@
       const q = S.track.at(t, opts.altSource), U = self.Hud.UNITS[opts.units], up = v.at.above;
       const z = q.climb * U.climb[0];
       const w = new Date(t);
-      $('now3d').textContent = [`${two(w.getHours())}:${two(w.getMinutes())}:${two(w.getSeconds())}`, `${self.Hud.group(q.alt * U.alt[0])} ${U.alt[1]}`, up === null ? '' : `${self.Hud.group(up * U.alt[0])} ${U.alt[1]} over ground`,
+      $('now3d').textContent = [`${two(w.getHours())}:${two(w.getMinutes())}:${two(w.getSeconds())}`, `${self.Hud.group(q.alt * U.alt[0])} ${U.alt[1]}`, up === null ? '' : `${self.Hud.group(up * U.alt[0])} ${U.alt[1]} AGL`,
         `${z > 0 ? '+' : z < 0 ? '\u2212' : ''}${Math.abs(z).toFixed(U.climb[2])} ${U.climb[1]}`, `${Math.round(q.speed * U.speed[0])} ${U.speed[1]}`].filter(Boolean).join(' \u00b7 ');
       $('seek').value = D.sec; $('clock').textContent = `${mmss(D.sec)} / ${mmss(flightSecs())}`;
     }
@@ -104,21 +104,42 @@
 
   async function load3d() {
     const track = S.track, gap = m => { if (D.on) { $('gap').hidden = !m; $('gap').textContent = m; } };
-    if (D.track === track) { gap(D.note); D.view.moved = true; return; }
+    if (D.track === track && D.view.land) { gap(D.note); D.view.moved = true; return; }
     if (D.loading === track) return;
     D.loading = track; gap('Loading the map\u2026');
     try {
       await self.Flight3D.ready();
       D.view = D.view || new self.Flight3D.View3D($('land'));
       D.view.size($('frame').clientWidth, $('frame').clientHeight, Math.min(2, devicePixelRatio || 1));
-      const r = await D.view.load(track, p => gap(`Loading terrain, ${Math.round(p * 100)}%`));
+      const r = await D.view.load(track, opts.mapStyle, p => gap(`Loading terrain, ${Math.round(p * 100)}%`));
       if (!r || track !== S.track) return;
       D.track = track; lastSec = null; dirtySpan = true;
-      D.note = r.land ? (r.whole ? '' : 'Part of this flight is outside the packed terrain') : 'No terrain here yet: the map covers the Alps, Czechia, Slovakia and southern Poland';
+      D.note = r.land ? '' : 'The terrain did not load. Check your connection, then switch to Video and back.';
       gap(D.note); redraw();
+      if (r.land) await dress();
     } catch (e) { gap(`The 3D map could not start. ${e.message}`); }
     finally { if (D.loading === track) D.loading = null; }
   }
+  // Satellite, topo or relief
+  const STYLES = self.Terrain.STYLES;
+  $('styles').innerHTML = Object.entries(STYLES).map(([k, s]) => `<button id="map-${k}" data-s="${k}">${s.name}</button>`).join('');
+  function showStyle() {
+    for (const k in STYLES) $('map-' + k).setAttribute('aria-pressed', k === opts.mapStyle);
+    $('mapCredit').innerHTML = STYLES[opts.mapStyle].credit ? `Picture: ${STYLES[opts.mapStyle].credit}.` : '';
+  }
+  async function dress() {
+    const want = opts.mapStyle, gap = m => { if (D.on && want === opts.mapStyle) { D.note = m; $('gap').hidden = !m; $('gap').textContent = m; } };
+    try { if (await D.view.setStyle(want, p => gap(`Loading ${STYLES[want].name.toLowerCase()}, ${Math.round(p * 100)}%`))) gap(''); }
+    catch (e) { gap(`${e.message}. Showing ${STYLES[D.view.style].name.toLowerCase()} instead.`); }
+  }
+  $('styles').onclick = e => {
+    const k = e.target.dataset.s;
+    if (!k) return;
+    opts.mapStyle = k; showStyle();
+    try { localStorage.setItem(STORE, JSON.stringify(opts)); } catch {}
+    if (D.view && D.view.land && D.track === S.track) dress();
+  };
+  showStyle();
   $('asVideo').onclick = () => show3d(false);
   $('as3d').onclick = () => show3d(true);
   $('follow').onclick = () => { if (!D.view) return; const f = !D.view.follow; D.view.setFollow(f); $('follow').setAttribute('aria-pressed', f); };
