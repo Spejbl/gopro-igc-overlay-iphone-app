@@ -43,7 +43,8 @@
       const half = Math.max((e - w) / kLon, (n - s) / kLat) / 2, m = half + Math.max(3500, half * 0.35);
       const cLon = (w + e) / 2;
       const box = { w: cLon - m * kLon, e: cLon + m * kLon, s: mid - m * kLat, n: mid + m * kLat };
-      const land = await Terrain.heights(box, progress).catch(() => null);
+      let why = '';
+      const land = await Terrain.heights(box, progress).catch(e => { why = e.message; return null; });
       if (id !== this.loading) return null;
       this.clear();
       this.track = track; this.land = land; this.style = null;
@@ -56,7 +57,7 @@
       this.buildTrack();
       this.home();
       if (land) Terrain.names(box).then(n => { if (id === this.loading) { this.labels = n; this.moved = true; } });
-      return { land: !!land };
+      return { land: !!land, why };
     }
 
     // Puts a map picture on the land. Resolves false if another choice overtook this one.

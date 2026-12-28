@@ -8,7 +8,7 @@ Video and track are read, matched, drawn and encoded in the browser. They are ne
 - **Export.** WebCodecs decodes and encodes; the original sound is copied unchanged. Up to 4K.
 - **3D map.** Worldwide terrain with a satellite, topographic or relief picture, loaded live from free services that need no key. They see which area is viewed, never the files. Without a connection the track is drawn over a plain grid.
 
-There is no build step. Serve the folder over HTTPS (or `localhost`):
+There is no build step. For each release, raise the number in `?v=` and `#version` in `index.html`, so browsers do not mix old and new files. Serve the folder over HTTPS (or `localhost`):
 
     python3 -m http.server 8000
     node --test test/*.test.js

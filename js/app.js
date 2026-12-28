@@ -114,7 +114,7 @@
       const r = await D.view.load(track, opts.mapStyle, p => gap(`Loading terrain, ${Math.round(p * 100)}%`));
       if (!r || track !== S.track) return;
       D.track = track; lastSec = null; dirtySpan = true;
-      D.note = r.land ? '' : 'The terrain did not load. Check your connection, then switch to Video and back.';
+      D.note = r.land ? '' : `The terrain did not load (${r.why}). Switch to Video and back to try again.`;
       gap(D.note); redraw();
       if (r.land) await dress();
     } catch (e) { gap(`The 3D map could not start. ${e.message}`); }
