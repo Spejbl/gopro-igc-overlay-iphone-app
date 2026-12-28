@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flight overlay</title>
+<meta name="claude:search" content="A phone tool that adds flight instruments to a GoPro video from an IGC flight log. Pick a video and a track; it matches them by GPS time, previews altitude, climb, speed and glide over the footage, exports a new MP4 on the device, and shows the flight on a turnable 3D terrain map of the Alps and Czechia. Dark teal video stage above white controls. Also known as a paragliding telemetry overlay, HUD or video dashboard maker.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b3b45">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1f24);--ink:light-dark(#10242b,#eaf3f3);--soft:light-dark(#50656c,#a5b9bd);--line:light-dark(#d5dfe1,#2c454c);--fill:light-dark(#eef4f4,#17313a);--stage:#0b3b45;--hot:#ff5a36;--hotink:#1c0a05;--good:light-dark(#0b6b4f,#7fe0b8);--bad:light-dark(#b3260b,#ff9c84)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,p{margin:0}
+h1{font:700 32px/1.05 "Barlow Semi Condensed",Barlow,sans-serif}
+h2{font:700 24px/1.1 "Barlow Semi Condensed",Barlow,sans-serif}
+header{background:var(--stage);color:#fff;padding:16px max(16px,4vw)}
+header p{color:#c4dde0;margin-top:4px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:14px;padding:4px;background:#062a32;border-radius:12px;max-width:420px}
+.tabs button{background:none;color:#c4dde0;border-radius:9px}.tabs [aria-pressed=true]{background:#fff;color:#10242b}
+.stage.three{position:relative}.stage.three .frame{width:100%;aspect-ratio:auto;height:clamp(320px,62vh,760px)}
+#land{touch-action:none;cursor:grab}
+.map{padding:0 max(16px,4vw) 14px;max-width:1080px;margin:auto;display:grid;gap:10px}
+.map button{background:#ffffff24;color:#fff}.map [aria-pressed=true]{background:#fff;color:#10242b}
+.map .small{font-size:14px;color:#c4dde0}.map a{color:inherit}
+#now3d{font-weight:500;font-size:15px;font-variant-numeric:tabular-nums}
+.stage{position:sticky;top:0;z-index:2;background:var(--stage);color:#fff}
+.frame{position:relative;margin:auto;width:min(100%,calc(46vh*var(--ar,1.7778)));aspect-ratio:var(--ar,1.7778);background:#06232a;overflow:hidden}
+.frame video,.frame canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#view{pointer-events:none}
+#gap{position:absolute;inset:auto 0 0;padding:12px 16px;background:#06232add;text-align:center;font-weight:500}
+.play{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px max(16px,4vw) 8px;max-width:1080px;margin:auto}
+.play output{font-variant-numeric:tabular-nums;font-size:15px}
+main{max-width:1080px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr);padding:0 max(16px,4vw) 48px}
+section{padding:24px 0;border-bottom:1px solid var(--line)}section:last-child{border:0}
+section>*+*{margin-top:14px}
+@media(min-width:860px){main{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:56px}section:nth-last-child(2){border:0}}
+button,.pick,select{font:600 16px/1.2 Barlow,system-ui,sans-serif;color:var(--ink);background:var(--fill);border:0;border-radius:10px;min-height:44px;padding:10px 14px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible,.pick:focus-within{outline:3px solid var(--hot);outline-offset:2px}
+.go{background:var(--hot);color:var(--hotink);width:100%;min-height:52px;font-size:18px}
+#play{background:#ffffff24;color:#fff;padding:0;display:grid;place-items:center}
+#play svg{width:20px;height:20px;fill:currentColor}
+.picks{display:grid;gap:10px}
+.pick{display:grid;gap:3px;position:relative;padding:14px 16px}
+.pick span{font-weight:400;color:var(--soft);font-size:15px;overflow-wrap:anywhere}
+.pick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.pick.need{background:var(--hot);color:var(--hotink)}.pick.need span{color:var(--hotink)}
+.note{color:var(--soft);font-size:15px}.good{color:var(--good);font-weight:500}.bad{color:var(--bad);font-weight:500}
+#line{display:block;width:100%;height:110px;background:var(--fill);border-radius:10px;touch-action:pan-y;cursor:ew-resize}
+.row{display:grid;gap:8px;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.row button{padding-inline:4px}
+.toggles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.toggles label{display:flex;gap:10px;align-items:center;min-height:44px;padding:8px 12px;background:var(--fill);border-radius:10px;font-weight:500;cursor:pointer}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--hot);flex:none;margin:0}
+input[type=range]{width:100%;height:32px;accent-color:var(--hot);margin:0}
+.field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:12px;align-items:center}
+progress{width:100%;height:12px;accent-color:var(--hot);display:block}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Flight overlay</h1>
+  <p id="lead">Your IGC track on your GoPro video and on a 3D map. Files stay on your device.</p>
+  <div class="tabs" role="group" aria-label="View"><button id="asVideo" aria-pressed="true">Video</button><button id="as3d" aria-pressed="false">3D map</button></div>
+</header>
+
+<div class="stage">
+  <div class="frame" id="frame">
+    <video id="video" playsinline preload="auto" hidden></video>
+    <canvas id="land" hidden aria-label="3D map of the flight. Drag to turn, pinch to zoom, two fingers to move."></canvas>
+    <canvas id="view" aria-label="Video preview with flight instruments"></canvas>
+    <p id="gap" hidden></p>
+  </div>
+  <div class="play">
+    <button id="play" aria-label="Play"><svg viewBox="0 0 20 20" aria-hidden="true"><path id="icon" d="M4 2l13 8-13 8z"/></svg></button>
+    <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position in the video">
+    <output id="clock">0:00</output>
+  </div>
+  <div class="map" id="mapbar" hidden>
+    <p id="now3d"></p>
+    <div class="row"><button id="follow" aria-pressed="false">Follow</button><button id="home">Whole flight</button><button id="rate">Speed 30×</button></div>
+    <p class="small">Drag to turn, pinch to zoom, two fingers to move. The white band is the part on your video. Terrain: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a> with EU-DEM (Copernicus, European Union), SRTM and data.gv.at. Names: Wikidata.</p>
+  </div>
+</div>
+
+<main>
+  <section>
+    <h2>Files</h2>
+    <div class="picks">
+      <label class="pick need" id="pickVideo">Choose GoPro video<span id="videoName">Pick it from Files, not Photos: Photos can strip the GPS data used for matching</span>
+        <input id="videoFile" type="file" accept="video/*,.mp4,.mov"></label>
+      <label class="pick need" id="pickTrack">Choose IGC track<span id="trackName">Exported from your vario or flight app</span>
+        <input id="trackFile" type="file"></label>
+    </div>
+    <p class="bad" id="fileError" role="alert" hidden></p>
+    <p class="note" id="sampleNote">Showing a made-up sample flight until you add your own.</p>
+  </section>
+
+  <section>
+    <h2>Match video to flight</h2>
+    <p id="syncText" role="status">Add both files and they are matched by time.</p>
+    <canvas id="line" tabindex="0" role="slider" aria-label="When in the flight the video starts" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>
+    <p class="note" id="lineText">The whole flight by altitude. Drag the orange block to move the video.</p>
+    <div class="row" id="nudges" aria-label="Move the video in the flight">
+      <button data-n="-10">−10 s</button><button data-n="-1">−1 s</button><button data-n="-0.1">−0.1</button><button data-n="0.1">+0.1</button><button data-n="1">+1 s</button><button data-n="10">+10 s</button>
+    </div>
+    <div class="row"><button id="atTakeoff">This frame is take-off</button><button id="atLanding">This frame is landing</button></div>
+    <button id="auto" hidden>Back to automatic match</button>
+  </section>
+
+  <section>
+    <h2>Instruments</h2>
+    <div class="toggles" id="toggles"></div>
+    <div class="field"><label for="units">Units</label><select id="units"><option value="metric">m, km/h, m/s</option><option value="imperial">ft, mph, ft/min</option></select></div>
+    <div class="field"><label for="altSource">Altitude from</label><select id="altSource"><option value="gps">GPS</option><option value="baro">Pressure sensor</option></select></div>
+    <div class="field"><label for="size">Size</label><input id="size" type="range" min="0.6" max="1.3" step="0.05"></div>
+  </section>
+
+  <section>
+    <h2>Export</h2>
+    <p id="partText">Add your video to export it.</p>
+    <div class="row"><button id="from">Start here</button><button id="to">End here</button><button id="whole">Whole video</button></div>
+    <div class="field"><label for="short">Resolution</label><select id="short"><option value="1080">1080p</option><option value="1440">1440p</option><option value="2160">4K</option></select></div>
+    <button class="go" id="export" disabled>Export video</button>
+    <div id="working" hidden>
+      <progress id="bar" max="1" value="0"></progress>
+      <p id="barText" role="status" style="margin-top:8px"></p>
+      <p class="note">Keep this page open and the screen on until it finishes.</p>
+      <button id="cancel" style="margin-top:10px">Cancel</button>
+    </div>
+    <p id="exportText" role="status" hidden></p>
+    <button class="go" id="save" hidden>Save video</button>
+  </section>
+</main>
+
+<script src="vendor/mediabunny-1.66.7.min.js"></script>
+<script src="js/igc.js"></script>
+<script src="js/gopro.js"></script>
+<script src="js/sync.js"></script>
+<script src="js/hud.js"></script>
+<script src="js/sample.js"></script>
+<script src="js/export.js"></script>
+<script src="js/terrain.js"></script>
+<script src="js/view3d.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
