@@ -26,7 +26,8 @@
       this.ctl = new T.OrbitControls(this.cam, canvas);
       Object.assign(this.ctl, { enableDamping: true, dampingFactor: 0.12, maxPolarAngle: 1.5, screenSpacePanning: false, zoomSpeed: 1.1 });
       this.ctl.addEventListener('change', () => { this.moved = true; });
-      this.follow = false; this.time = 0; this.dirty = true; this.moved = true; this.labels = [];
+      this.follow = false; this.time = 0; this.dirty = true; this.moved = true; this.labels = []; this.shown = [];
+      this.inset = 0; this.blocked = [];
       canvas.addEventListener('webglcontextlost', e => e.preventDefault());
       canvas.addEventListener('webglcontextrestored', () => { this.moved = true; });
     }
@@ -234,7 +235,7 @@
       for (let d = R * 0.9; d < R * 6; d *= 1.07) { // back away until the whole flight is in view
         this.cam.position.set(d * 0.32, this.ctl.target.y + d * 0.62, d * 0.78);
         this.ctl.update(); this.cam.updateMatrixWorld();
-        if (pts.every(p => { const s = this.project(...p); return s && s[0] > 26 && s[0] < this.w - 26 && s[1] > 50 && s[1] < this.h - 26; })) break;
+        if (pts.every(p => { const s = this.project(...p); return s && s[0] > 26 && s[0] < this.w - 26 && s[1] > 50 && s[1] < this.h - this.inset - 26; })) break;
       }
       this.moved = true;
     }
@@ -258,11 +259,22 @@
       }
     }
 
+    // Keeps clear of figures drawn over the map: `bottom` px at the foot, and these boxes for names.
+    setRoom(bottom, boxes) {
+      this.blocked = boxes;
+      if (this.inset !== bottom) { this.inset = bottom; this.aim(); }
+      this.moved = true;
+    }
+    aim() { // slides the picture up, so its middle is the middle of the free part
+      if (this.inset) this.cam.setViewOffset(this.w, this.h, 0, this.inset / 2, this.w, this.h); else this.cam.clearViewOffset();
+      this.cam.updateProjectionMatrix();
+    }
+
     size(w, h, k) {
       if (this.w === w && this.h === h && this.k === k && this.sized) return;
       Object.assign(this, { w, h, k, sized: true });
       this.r.setPixelRatio(k); this.r.setSize(w, h, false);
-      this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
+      this.cam.aspect = w / h; this.aim();
       for (const m of this.lines || []) { m.resolution.set(w, h); }
       this.moved = true;
     }
@@ -278,9 +290,9 @@
 
     // Draws if anything changed. ctx is the flat canvas on top, in the same size.
     render(ctx) {
-      if (!this.track) return;
+      if (!this.track) return false;
       this.ctl.update();
-      if (!this.moved && !this.dirty) return;
+      if (!this.moved && !this.dirty) return false;
       const c = this.cam.position, under = this.groundXZ(c.x, c.z) + 40;
       if (Math.abs(c.x) < this.radius && Math.abs(c.z) < this.radius && c.y < under) { c.y = under; this.cam.lookAt(this.ctl.target); }
       this.cam.updateMatrixWorld();
@@ -315,6 +327,7 @@
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(0, 14); ctx.lineTo(4.5, 0); ctx.lineTo(-4.5, 0); ctx.fill();
       ctx.font = `700 13px ${FONT}`; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(6,18,24,.7)'; ctx.strokeText('N', 0, -19); ctx.fillText('N', 0, -19);
       ctx.restore();
+      return true;
     }
 
     pickLabels() {
@@ -335,6 +348,7 @@
         const peak = n.kind === 'p', text = peak ? `${n.name} ${n.value}` : n.name, hw = text.length * 3.6 + 6;
         if (p[0] < hw || p[0] > this.w - hw) continue;
         const b = [p[0] - hw, p[1] - 25, p[0] + hw, p[1] + 7];
+        if (this.blocked.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) continue;
         if (boxes.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) continue;
         tried++;
         if (!this.visible(n.wx, n.wy + 25, n.wz)) continue;

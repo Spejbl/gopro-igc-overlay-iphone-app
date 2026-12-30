@@ -106,8 +106,22 @@
       }
     }
 
+    // How much of the frame the figures take at the bottom, and where they are, so a map can keep clear.
+    room(W, H) {
+      const o = this.o, u = Math.min(W, H) / 1080 * o.size, pad = 50 * u, tall = W < H * 1.25;
+      const base = pad + (o.profile ? 150 * u : 0), rows = (o.altitude ? 1 : 0) + (o.speed ? 1 : 0);
+      const left = rows ? base + (tall ? rows : 1) * 190 * u : 0, right = o.climb ? base + 330 * u : o.glide ? base + 60 * u : 0;
+      const boxes = [];
+      if (o.profile) boxes.push([0, H - base, W, H]);
+      if (left) boxes.push([0, H - left, pad + (tall || rows < 2 ? 440 : 860) * u, H]);
+      if (right) boxes.push([W - pad - 430 * u, H - right, W, H]);
+      if (o.clock) boxes.push([0, 0, pad + 340 * u, pad + 115 * u]);
+      return { bottom: Math.max(left, o.climb ? base + 190 * u : right, o.profile ? base : 0), boxes };
+    }
+
     // Returns false, drawing nothing, when the track has no data for this moment.
-    draw(c, W, H, t) {
+    // `ground` is the height above ground, where it is known: shown in place of the height above take-off.
+    draw(c, W, H, t, ground) {
       const T = this.track, o = this.o;
       if (t < T.start - 2000 || t > T.end + 2000) return false;
       this.prepare(W, H);
@@ -150,7 +164,7 @@
       const tall = W < H * 1.25;
       let x = pad, y = floor;
       if (o.altitude) {
-        this.text(c, `${signed(q.aboveTakeoff * U.alt[0], 0)} ${U.alt[1]} from take-off`, x, y, 34 * u, 500);
+        this.text(c, ground == null ? `${signed(q.aboveTakeoff * U.alt[0], 0)} ${U.alt[1]} from take-off` : `${group(ground * U.alt[0])} ${U.alt[1]} above ground`, x, y, 34 * u, 500);
         const w = this.text(c, group(q.alt * U.alt[0]), x, y - 48 * u, 124 * u, 700);
         this.text(c, U.alt[1], x + w + 14 * u, y - 48 * u, 46 * u, 600);
         if (tall) y -= 190 * u; else x += 430 * u * (o.units === 'imperial' ? 1.12 : 1);

@@ -4,7 +4,7 @@
   const STORE = 'flight-overlay-options';
   const LABELS = { altitude: 'Altitude', climb: 'Climb rate', speed: 'Speed, heading', glide: 'Glide ratio', map: 'Track map', profile: 'Altitude profile', clock: 'Clock, airtime' };
 
-  let opts = { ...DEFAULTS, short: '1080', mapStyle: 'satellite' };
+  let opts = { ...DEFAULTS, short: '1080', mapStyle: 'satellite', mapData: true };
   try { opts = { ...opts, ...JSON.parse(localStorage.getItem(STORE) || '{}') }; } catch {}
 
   const video = $('video'), view = $('view'), line = $('line');
@@ -58,13 +58,24 @@
 
   // ---- 3D map
   const flightSecs = () => (S.track.end - S.track.start) / 1000;
-  let lastSec = null;
+  let lastSec = null, hud3 = null, roomKey = '';
+  function data3d(W, H) { // the same instruments as on the video, less the flat map
+    if (!opts.mapData) hud3 = null;
+    else if (!hud3 || hud3.track !== S.track) hud3 = new Hud(S.track, { ...opts, map: false });
+    const v = D.view, key = [W, H, hud3 ? JSON.stringify(hud3.o) : ''].join();
+    if (key === roomKey) return;
+    roomKey = key;
+    const r = hud3 ? hud3.room(W / v.k, H / v.k) : { bottom: 0, boxes: [] };
+    v.setRoom(r.bottom, r.boxes);
+    $('now3d').hidden = !!hud3; $('data').setAttribute('aria-pressed', !!hud3);
+  }
   function draw3d() {
     const box = $('frame'), v = D.view;
     if (!v || D.track !== S.track) return;
     v.size(box.clientWidth, box.clientHeight, Math.min(2, devicePixelRatio || 1));
     const W = Math.round(v.w * v.k), H = Math.round(v.h * v.k);
     if (view.width !== W || view.height !== H) { view.width = W; view.height = H; v.moved = true; }
+    data3d(W, H);
     if (dirtySpan) { dirtySpan = false; v.setVideo(S.file ? S.start : null, S.start + S.dur * 1000); }
     if (lastSec !== D.sec) {
       lastSec = D.sec;
@@ -77,7 +88,8 @@
         `${z > 0 ? '+' : z < 0 ? '\u2212' : ''}${Math.abs(z).toFixed(U.climb[2])} ${U.climb[1]}`, `${Math.round(q.speed * U.speed[0])} ${U.speed[1]}`].filter(Boolean).join(' \u00b7 ');
       $('seek').value = D.sec; $('clock').textContent = `${mmss(D.sec)} / ${mmss(flightSecs())}`;
     }
-    v.render(view.getContext('2d'));
+    const c = view.getContext('2d');
+    if (v.render(c) && hud3) { c.setTransform(1, 0, 0, 1, 0, 0); hud3.draw(c, W, H, S.track.start + D.sec * 1000, v.at.above); }
     if (dirty3 !== D.sec) { dirty3 = D.sec; drawLine(); }
   }
   let dirty3 = null;
@@ -111,6 +123,7 @@
       await self.Flight3D.ready();
       D.view = D.view || new self.Flight3D.View3D($('land'));
       D.view.size($('frame').clientWidth, $('frame').clientHeight, Math.min(2, devicePixelRatio || 1));
+      roomKey = ''; data3d($('frame').clientWidth * D.view.k, $('frame').clientHeight * D.view.k);
       const r = await D.view.load(track, opts.mapStyle, p => gap(`Loading terrain, ${Math.round(p * 100)}%`));
       if (!r || track !== S.track) return;
       D.track = track; lastSec = null; dirtySpan = true;
@@ -144,7 +157,9 @@
   $('as3d').onclick = () => show3d(true);
   $('follow').onclick = () => { if (!D.view) return; const f = !D.view.follow; D.view.setFollow(f); $('follow').setAttribute('aria-pressed', f); };
   $('home').onclick = () => { if (!D.view) return; D.view.setFollow(false); $('follow').setAttribute('aria-pressed', false); D.view.home(); };
-  $('rate').onclick = () => { D.rate = RATES[(RATES.indexOf(D.rate) + 1) % RATES.length]; $('rate').textContent = `Speed ${D.rate}\u00d7`; };
+  $('rate').onclick = () => { D.rate = RATES[(RATES.indexOf(D.rate) + 1) % RATES.length]; $('rate').textContent = `${D.rate}\u00d7`; $('rate').setAttribute('aria-label', `Replay speed ${D.rate} times`); };
+  $('data').onclick = () => { opts.mapData = !opts.mapData; keep(); if (D.view) D.view.dirty = true; };
+  function keep() { try { localStorage.setItem(STORE, JSON.stringify(opts)); } catch {} }
 
   // ---- the flight strip, with the video as a block on it
   function drawLine() {
@@ -300,7 +315,7 @@
   $('toggles').innerHTML = Object.entries(LABELS).map(([k, v]) => `<label><input type="checkbox" id="on-${k}">${v}</label>`).join('');
   function changed() {
     try { localStorage.setItem(STORE, JSON.stringify(opts)); } catch {}
-    hud = new Hud(S.track, opts); lastSec = null; dropResult(); redraw();
+    hud = new Hud(S.track, opts); hud3 = null; lastSec = null; if (D.view) D.view.dirty = true; dropResult(); redraw();
   }
   for (const k of Object.keys(LABELS)) { const b = $('on-' + k); b.checked = !!opts[k]; b.onchange = () => { opts[k] = b.checked; changed(); }; }
   for (const k of ['units', 'altSource', 'short']) { $(k).value = opts[k]; $(k).onchange = () => { opts[k] = $(k).value; changed(); part(); }; }
@@ -380,7 +395,7 @@
   const fonts = () => Promise.race([
     Promise.all([500, 600, 700].map(w => document.fonts.load(`${w} 40px "Barlow Semi Condensed"`, '0+\u2212\u00b0'))).catch(() => {}),
     new Promise(r => setTimeout(r, 4000))]);
-  fonts().then(() => { hud = new Hud(S.track, opts); redraw(); });
+  fonts().then(() => { hud = new Hud(S.track, opts); hud3 = null; if (D.view) D.view.dirty = true; redraw(); });
   self.Exporter.clear();
   const resize = new ResizeObserver(redraw); resize.observe($('frame')); resize.observe(line);
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) samplePlaying = true;
