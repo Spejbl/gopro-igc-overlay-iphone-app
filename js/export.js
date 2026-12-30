@@ -133,7 +133,7 @@ onmessage = async e => {
 
     const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
     const c = canvas.getContext('2d', { alpha: false });
-    let done = false, frames = 0, last = -1;
+    let done = false, frames = 0, marked = 0, last = -1;
     try {
       await output.start();
       if (as) await pull();
@@ -144,7 +144,7 @@ onmessage = async e => {
           const at = Math.max(0, s.timestamp - job.from);
           if (at <= last) continue;
           s.draw(c, 0, 0, w, h);
-          job.hud.draw(c, w, h, job.start + s.timestamp * 1000);
+          if (job.hud.draw(c, w, h, job.start + s.timestamp * 1000)) marked++;
           await soundUpTo(s.timestamp);
           const f = new M.VideoSample(canvas, { timestamp: at, duration: s.duration });
           try { await vs.add(f); } finally { f.close(); }
@@ -158,7 +158,7 @@ onmessage = async e => {
       await output.finalize();
       const file = await sink.finish();
       done = true;
-      return { file, w, h, codec, frames, silent, stored: sink.kind };
+      return { file, w, h, codec, frames, marked, silent, stored: sink.kind };
     } finally {
       if (sound) await sound.return();
       if (!done) { try { await output.cancel(); } catch {} await sink.discard(); }

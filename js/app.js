@@ -246,6 +246,7 @@
   }
 
   function showSync() {
+    showCover();
     const y = S.sync, T = S.track, el = $('syncText');
     $('auto').hidden = !(y && S.moved);
     if (!y) return say(el, S.file ? 'Přidej IGC záznam a spáruje se s videem.' : S.own ? 'Přidej video a spáruje se se záznamem.' : 'Přidej oba soubory a spárují se podle času.');
@@ -281,6 +282,7 @@
       openTrack(g.t, g.name);
       for (const x of good) try { await self.Flights.save(x.t, x.name, x.text); } catch { bad.push('Let je otevřený, ale do prohlížeče se ho nepodařilo uložit.'); break; }
       remember(); listFlights();
+      if (good.length > 1) findFlight();
     }
     if (bad.length) fail(bad.join(' '));
   }
@@ -337,6 +339,23 @@
     return all;
   }
   $('more').onclick = () => { showAll = !showAll; listFlights(); };
+  // A video opens the saved flight it belongs to: where it was placed by hand before, else by its time.
+  async function findFlight() {
+    const file = S.file;
+    if (!file || !S.tel) return;
+    const all = await self.Flights.list().catch(() => []), key = videoId();
+    if (S.file !== file || S.busy || S.moved) return;
+    const hand = all.filter(f => f.videos[key] !== undefined);
+    let best = hand.find(f => f.id === S.flight) || hand[0];
+    if (!best) {
+      const gps = self.Sync.fromGps(S.tel.gps), start = gps !== null ? gps : S.tel.created ? S.tel.created + new Date(S.tel.created).getTimezoneOffset() * 60000 : null;
+      if (start === null) return;
+      const score = f => self.Sync.overlap(f, start, S.dur);
+      if (S.own && score(S.track) > 0) return;
+      best = all.filter(f => score(f) > 0).sort((a, b) => score(b) - score(a))[0];
+    }
+    if (best && best.id !== S.flight) await openSaved(best);
+  }
   async function restore() {
     const all = await listFlights();
     let last = null; try { last = localStorage.getItem(LAST); } catch {}
@@ -365,6 +384,7 @@
       for (const o of $('short').options) o.disabled = +o.value > 1080 && Math.min(info.w, info.h) < +o.value;
       if ($('short').selectedOptions[0].disabled) $('short').value = '1080';
       ready(); match(); part();
+      findFlight();
     } catch (e) {
       if (id !== loadId) return;
       $('videoName').textContent = S.info ? 'Zůstává předchozí video' : 'Vyber ho ze Souborů, ne z Fotek';
@@ -409,7 +429,7 @@
   $('toggles').innerHTML = Object.entries(LABELS).map(([k, v]) => `<label><input type="checkbox" id="on-${k}">${v}</label>`).join('');
   function changed() {
     try { localStorage.setItem(STORE, JSON.stringify(opts)); } catch {}
-    hud = new Hud(S.track, opts); hud3 = null; lastSec = null; if (D.view) D.view.dirty = true; dropResult(); redraw();
+    hud = new Hud(S.track, opts); hud3 = null; lastSec = null; if (D.view) D.view.dirty = true; dropResult(); showCover(); redraw();
   }
   for (const k of Object.keys(LABELS)) { const b = $('on-' + k); b.checked = !!opts[k]; b.onchange = () => { opts[k] = b.checked; changed(); }; }
   for (const k of ['units', 'altSource', 'short']) { $(k).value = opts[k]; $(k).onchange = () => { opts[k] = $(k).value; changed(); part(); }; }
@@ -422,6 +442,18 @@
     const mb = len * self.Exporter.bitrate(w, h, S.info.fps) / 8e6;
     $('partText').textContent = `${mmss(S.from)} až ${mmss(S.to)}, ${w} \u00d7 ${h}, nejvýš asi ${mb > 950 ? dec(mb / 1000, 1) + ' GB' : Math.max(1, Math.round(mb)) + ' MB'}. ` +
       (S.own ? '' : 'Ještě přidej IGC záznam.');
+    showCover();
+  }
+  // How much of the chosen part has flight data: 0 would give a video without any figures.
+  const covered = () => self.Sync.overlap(S.track, S.start + S.from * 1000, Math.max(0.01, S.to - S.from));
+  const shown = () => Object.keys(LABELS).some(k => opts[k]);
+  function showCover() {
+    const el = $('coverText');
+    if (!S.file || !S.own) return say(el, '');
+    const c = covered();
+    say(el, !shown() ? 'Všechny přístroje jsou vypnuté, ve videu by nic nebylo. Zapni je v části Přístroje.'
+      : c === 0 ? 'Video teď neleží v čase letu, takže by v něm nebyly žádné údaje. Otevři správný let, nebo video umísti ručně v části Spárování videa s letem.'
+      : c < 0.98 ? `Údaje budou jen v ${Math.max(1, Math.round(c * 100))} % vybrané části. Zbytek je mimo čas letu.` : '', 'bad');
   }
   const cut = (a, b) => { if (!S.file) return; S.from = a; S.to = b; dropResult(); part(); };
   $('from').onclick = () => cut(now(), S.to > now() + 0.5 ? S.to : S.dur);
@@ -439,6 +471,7 @@
 
   $('export').onclick = async () => {
     if (S.busy) return;
+    if (!shown() || covered() === 0) { showCover(); (shown() ? $('pairing') : $('coverText')).scrollIntoView({ block: 'center' }); return; }
     await show3d(false); dropResult(); video.pause();
     const ctl = new AbortController(); S.busy = ctl; lock(true);
     $('bar').value = 0; $('barText').textContent = 'Začínám\u2026';
@@ -452,7 +485,8 @@
           $('barText').textContent = `${Math.floor(p * 100)} %${left !== null ? `, zbývá asi ${mmss(left + 1)}` : ''}`;
         } });
       S.result = r;
-      say($('exportText'), `Hotovo: ${r.w} \u00d7 ${r.h}, ${(r.file.size / 1e6).toFixed(0)} MB.${r.silent ? ' Formát zvuku nešlo zkopírovat, takže je video bez zvuku.' : ''}`, 'good');
+      const bare = r.frames - r.marked;
+      say($('exportText'), `Hotovo: ${r.w} \u00d7 ${r.h}, ${(r.file.size / 1e6).toFixed(0)} MB.${r.silent ? ' Formát zvuku nešlo zkopírovat, takže je video bez zvuku.' : ''}${!r.marked ? ' Ve videu ale nejsou žádné údaje, zkontroluj spárování s letem.' : bare > r.frames * 0.02 ? ` Údaje jsou v ${Math.round(r.marked / r.frames * 100)} % videa.` : ' Údaje jsou v celém videu.'}`, r.marked ? 'good' : 'bad');
       $('save').hidden = false;
     } catch (e) {
       say($('exportText'), e.name === 'AbortError' ? 'Zrušeno.' : `Video se nepodařilo vytvořit. ${why(String(e.message || e))}`, e.name === 'AbortError' ? 'note' : 'bad');
