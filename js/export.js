@@ -12,7 +12,7 @@ onmessage = async e => {
       const f = await (await navigator.storage.getDirectory()).getFileHandle(m.name, { create: true });
       h = await f.createSyncAccessHandle(); h.truncate(0);
     } else if (m.op === 'write') {
-      if (h.write(m.data, { at: m.at }) !== m.data.byteLength) throw new Error('The phone is out of storage space.');
+      if (h.write(m.data, { at: m.at }) !== m.data.byteLength) throw new Error('V telefonu došlo místo.');
     } else if (m.op === 'close') { h.flush(); h.close(); }
     postMessage({ id: m.id });
   } catch (x) { postMessage({ id: m.id, error: x.message || String(x) }); }
@@ -24,12 +24,12 @@ onmessage = async e => {
     const w = new Worker(url), wait = new Map();
     let id = 0, ended = false;
     w.onmessage = e => { const p = wait.get(e.data.id); wait.delete(e.data.id); e.data.error ? p.no(new Error(e.data.error)) : p.ok(); };
-    w.onerror = e => { e.preventDefault(); for (const p of wait.values()) p.no(new Error('Storage worker failed')); wait.clear(); };
-    const call = (m, move) => new Promise((ok, no) => { if (ended) return no(new Error('Storage is closed')); m.id = ++id; wait.set(m.id, { ok, no }); w.postMessage(m, move || []); });
+    w.onerror = e => { e.preventDefault(); for (const p of wait.values()) p.no(new Error('Ukládání selhalo.')); wait.clear(); };
+    const call = (m, move) => new Promise((ok, no) => { if (ended) return no(new Error('Úložiště je zavřené.')); m.id = ++id; wait.set(m.id, { ok, no }); w.postMessage(m, move || []); });
     const end = () => {
       if (ended) return;
       ended = true; w.terminate(); URL.revokeObjectURL(url);
-      for (const p of wait.values()) p.no(new Error('Storage is closed'));
+      for (const p of wait.values()) p.no(new Error('Úložiště je zavřené.'));
       wait.clear();
     };
     try { await call({ op: 'open', name: NAME }); } catch (e) { end(); throw e; }
@@ -80,7 +80,7 @@ onmessage = async e => {
   async function inspect(file) {
     const input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
     const video = await input.getPrimaryVideoTrack();
-    if (!video) throw new Error('This file has no video in it.');
+    if (!video) throw new Error('V souboru není žádné video.');
     const stats = await video.computePacketStats(120);
     return { w: await video.getDisplayWidth(), h: await video.getDisplayHeight(), fps: stats.averagePacketRate,
       codec: await video.getCodec(), duration: await video.computeDuration() };
@@ -88,19 +88,19 @@ onmessage = async e => {
 
   // job: { file, hud, start (UTC ms of video second 0), from, to, short, onProgress, signal }
   async function run(job) {
-    if (typeof VideoEncoder === 'undefined') throw new Error('This browser cannot encode video. Update iOS, or open the page in Safari.');
+    if (typeof VideoEncoder === 'undefined') throw new Error('Tenhle prohlížeč neumí vytvářet video. Aktualizuj telefon, nebo na iPhonu otevři stránku v Safari.');
     const input = new M.Input({ source: new M.BlobSource(job.file), formats: M.ALL_FORMATS });
     const video = await input.getPrimaryVideoTrack();
     const audio = await input.getPrimaryAudioTrack();
-    if (!video) throw new Error('This file has no video in it.');
-    if (!(await video.canDecode())) throw new Error(`This browser cannot decode the video (${await video.getCodec()}).`);
+    if (!video) throw new Error('V souboru není žádné video.');
+    if (!(await video.canDecode())) throw new Error(`Tenhle prohlížeč neumí video přečíst (${await video.getCodec()}).`);
     const { w, h } = frameSize(await video.getDisplayWidth(), await video.getDisplayHeight(), job.short);
     const fps = (await video.computePacketStats(120)).averagePacketRate;
     const quality = new M.Quality({ bitrate: bitrate(w, h, fps) });
 
     let codec = null;
     for (const c of ['avc', 'hevc']) if (!codec && await M.canEncodeVideo(c, { width: w, height: h, quality })) codec = c;
-    if (!codec) throw new Error(`This phone cannot encode ${w} \u00d7 ${h}. Choose a smaller size.`);
+    if (!codec) throw new Error(`Telefon neumí vytvořit video ${w} \u00d7 ${h}. Zvol menší rozlišení.`);
 
     let sink;
     try { sink = await diskSink(); } catch { sink = memorySink(); }
@@ -153,7 +153,7 @@ onmessage = async e => {
           job.onProgress(p, (performance.now() - began) / 1000);
         } finally { s.close(); }
       }
-      if (!frames) throw new Error('No frames in the chosen part of the video.');
+      if (!frames) throw new Error('Ve vybrané části videa nejsou žádné snímky.');
       await soundUpTo(job.to);
       await output.finalize();
       const file = await sink.finish();

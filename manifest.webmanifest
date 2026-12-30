@@ -1,2 +1,2 @@
-{ "name": "Flight overlay", "short_name": "Flight overlay", "start_url": "./", "scope": "./", "display": "standalone",
+{ "name": "Letová data ve videu", "short_name": "Letová data", "lang": "cs", "start_url": "./", "scope": "./", "display": "standalone",
   "background_color": "#0b3b45", "theme_color": "#0b3b45", "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }] }

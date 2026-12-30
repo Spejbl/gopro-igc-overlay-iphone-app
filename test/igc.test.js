@@ -24,7 +24,7 @@ test('no pressure sensor falls back to GPS altitude; glide when sinking', () => 
   assert.equal(t.hasPressure, false); assert.ok(Math.abs(t.at(t.start + 20000).climb + 1) < 0.01); assert.ok(Math.abs(t.at(t.start + 20000).glide - 10) < 0.2);
 });
 test('bad files are refused in words', () => {
-  assert.throws(() => IGC.parse('hello'), /no flight fixes/); assert.throws(() => IGC.parse(flight(0, 9, '')), /no date/);
+  assert.throws(() => IGC.parse('hello'), /žádné body letu/); assert.throws(() => IGC.parse(flight(0, 9, '')), /chybí datum/);
 });
 test('a position spike is dropped', () => {
   const l = flight(0, 30).split('\r\n'); l[10] = B(9, 49, 11, 1000, 1000);

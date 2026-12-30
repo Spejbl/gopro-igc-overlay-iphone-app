@@ -7,12 +7,13 @@
     metric: { alt: [1, 'm'], speed: [3.6, 'km/h'], climb: [1, 'm/s', 1], full: 5 },
     imperial: { alt: [3.28084, 'ft'], speed: [2.23694, 'mph'], climb: [196.85, 'ft/min', 0], full: 5 },
   };
-  const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const POINTS = ['S', 'SV', 'V', 'JV', 'J', 'JZ', 'Z', 'SZ'];
   const DEFAULTS = { altitude: true, climb: true, speed: true, glide: true, map: true, profile: true, clock: true,
     units: 'metric', altSource: 'gps', size: 1 };
 
   const group = n => String(Math.round(n)).replace(/^-/, '\u2212').replace(/\B(?=(\d{3})+(?!\d))/g, '\u2009');
-  const signed = (n, d) => { const r = +n.toFixed(d); return (r > 0 ? '+' : r < 0 ? '\u2212' : '') + (d ? Math.abs(r).toFixed(d) : group(Math.abs(r))); };
+  const signed = (n, d) => { const r = +n.toFixed(d); return (r > 0 ? '+' : r < 0 ? '\u2212' : '') + (d ? dec(Math.abs(r), d) : group(Math.abs(r))); };
+  const dec = (n, d) => n.toFixed(d).replace('.', ',');
   const two = n => String(n).padStart(2, '0');
   const hms = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return Math.floor(s / 3600) + ':' + two(Math.floor(s / 60) % 60) + ':' + two(s % 60); };
   const canvas = (w, h) => {
@@ -134,7 +135,7 @@
       if (o.clock) {
         const d = new Date(t);
         this.text(c, `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`, pad, pad + 50 * u, 62 * u, 600);
-        this.text(c, `${hms(q.airtime)} in the air`, pad, pad + 98 * u, 34 * u, 500);
+        this.text(c, `${hms(q.airtime)} ve vzduchu`, pad, pad + 98 * u, 34 * u, 500);
       }
 
       if (o.map) {
@@ -164,14 +165,14 @@
       const tall = W < H * 1.25;
       let x = pad, y = floor;
       if (o.altitude) {
-        this.text(c, ground == null ? `${signed(q.aboveTakeoff * U.alt[0], 0)} ${U.alt[1]} from take-off` : `${group(ground * U.alt[0])} ${U.alt[1]} above ground`, x, y, 34 * u, 500);
+        this.text(c, ground == null ? `${signed(q.aboveTakeoff * U.alt[0], 0)} ${U.alt[1]} od startu` : `${group(ground * U.alt[0])} ${U.alt[1]} nad terénem`, x, y, 34 * u, 500);
         const w = this.text(c, group(q.alt * U.alt[0]), x, y - 48 * u, 124 * u, 700);
         this.text(c, U.alt[1], x + w + 14 * u, y - 48 * u, 46 * u, 600);
         if (tall) y -= 190 * u; else x += 430 * u * (o.units === 'imperial' ? 1.12 : 1);
       }
       if (o.speed) {
         const h = q.heading;
-        this.text(c, h === null ? 'No heading' : `${POINTS[Math.round(h / 45) % 8]} ${Math.round(h) % 360}\u00b0`, x, y, 34 * u, 500);
+        this.text(c, h === null ? 'Bez směru' : `${POINTS[Math.round(h / 45) % 8]} ${Math.round(h) % 360}\u00b0`, x, y, 34 * u, 500);
         const w = this.text(c, group(q.speed * U.speed[0]), x, y - 48 * u, 124 * u, 700);
         this.text(c, U.speed[1], x + w + 14 * u, y - 48 * u, 46 * u, 600);
       }
@@ -191,11 +192,11 @@
         this.text(c, U.climb[1], right, floor - 48 * u, 46 * u, 600, '#fff', 'right');
         this.text(c, signed(v, U.climb[2]), right - uw - 14 * u, floor - 48 * u, 124 * u, 700, q.climb > 0.1 ? LIFT : q.climb < -0.1 ? SINK : '#fff', 'right');
       }
-      if (o.glide) this.text(c, q.glide === null ? 'Glide \u2013' : `Glide ${q.glide.toFixed(1)}`, right, floor, 34 * u, 500, '#fff', 'right');
+      if (o.glide) this.text(c, q.glide === null ? 'Klouzavost \u2013' : `Klouzavost ${dec(q.glide, 1)}`, right, floor, 34 * u, 500, '#fff', 'right');
       c.restore();
       return true;
     }
   }
 
-  root.Hud = { Hud, DEFAULTS, UNITS, FONT, group, hms, two };
+  root.Hud = { Hud, DEFAULTS, UNITS, FONT, group, dec, hms, two };
 })(self);

@@ -61,8 +61,8 @@
         raw.push({ s: sec + dayAdd, lat, lon, pAlt: +m[11], gAlt: +m[12], valid: m[10] === 'A' });
       }
     }
-    if (!raw.length) throw new Error('This file has no flight fixes. Is it an IGC track?');
-    if (day === null) throw new Error('This IGC file has no date, so it cannot be matched to a video.');
+    if (!raw.length) throw new Error('V souboru nejsou žádné body letu. Je to opravdu IGC záznam?');
+    if (day === null) throw new Error('V IGC souboru chybí datum, takže ho nejde spárovat s videem.');
 
     // Drop repeated and backwards timestamps, and positions no aircraft here could reach.
     const fixes = [];
@@ -78,7 +78,7 @@
       rejected = 0;
       fixes.push(f);
     }
-    if (fixes.length < 2) throw new Error('This IGC file has only one usable fix.');
+    if (fixes.length < 2) throw new Error('V IGC souboru je jen jeden použitelný bod.');
     return new Track(fixes, { pilot, glider });
   }
 

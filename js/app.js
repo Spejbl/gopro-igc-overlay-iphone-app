@@ -1,8 +1,8 @@
 {
   const $ = id => document.getElementById(id);
-  const { Hud, DEFAULTS, two } = self.Hud;
+  const { Hud, DEFAULTS, dec, two } = self.Hud;
   const STORE = 'flight-overlay-options';
-  const LABELS = { altitude: 'Altitude', climb: 'Climb rate', speed: 'Speed, heading', glide: 'Glide ratio', map: 'Track map', profile: 'Altitude profile', clock: 'Clock, airtime' };
+  const LABELS = { altitude: 'Výška', climb: 'Stoupání', speed: 'Rychlost, směr', glide: 'Klouzavost', map: 'Mapka trati', profile: 'Výškový profil', clock: 'Čas, doba letu' };
 
   let opts = { ...DEFAULTS, short: '1080', mapStyle: 'satellite', mapData: true, trail: 'flown' };
   try { opts = { ...opts, ...JSON.parse(localStorage.getItem(STORE) || '{}') }; } catch {}
@@ -19,10 +19,12 @@
   const now = () => S.file ? video.currentTime : sampleTime;
   const playing = () => D.on ? D.play : S.file ? !video.paused : samplePlaying;
   const mmss = s => { const v = Math.max(0, Math.floor(s)); return (v >= 3600 ? Math.floor(v / 3600) + ':' + two(Math.floor(v / 60) % 60) : Math.floor(v / 60)) + ':' + two(v % 60); };
-  const when = t => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const timeOf = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const when = t => new Date(t).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const timeOf = t => new Date(t).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const say = (el, msg, cls) => { el.hidden = !msg; el.textContent = msg || ''; el.className = cls || ''; };
-  const metres = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
+  const metres = m => m < 1000 ? `${Math.round(m)} m` : `${dec(m / 1000, m < 10000 ? 1 : 0)} km`;
+  // Browsers and libraries report in English.
+  const why = m => /unsupported or unrecogni/i.test(m) ? 'Tenhle formát neznám.' : /fetch|load failed|network|timed? ?out|aborted/i.test(m) ? 'není spojení' : m;
 
   // ---- preview
   function draw() {
@@ -36,7 +38,7 @@
     if (!S.file) self.Sample.scene(c, W, H, S.track.at(t, opts.altSource));
     const showing = S.own || !S.file;
     const drawn = showing && hud.draw(c, W, H, t);
-    const gap = !showing ? 'Add the IGC track to see the instruments' : drawn ? '' : 'The track has no data for this moment';
+    const gap = !showing ? 'Přidej IGC záznam a uvidíš přístroje' : drawn ? '' : 'Pro tuhle chvíli v záznamu nejsou data';
     if ($('gap').textContent !== gap) $('gap').textContent = gap;
     $('gap').hidden = !gap;
     $('seek').value = now();
@@ -84,8 +86,8 @@
       const q = S.track.at(t, opts.altSource), U = self.Hud.UNITS[opts.units], up = v.at.above;
       const z = q.climb * U.climb[0];
       const w = new Date(t);
-      $('now3d').textContent = [`${two(w.getHours())}:${two(w.getMinutes())}:${two(w.getSeconds())}`, `${self.Hud.group(q.alt * U.alt[0])} ${U.alt[1]}`, up === null ? '' : `${self.Hud.group(up * U.alt[0])} ${U.alt[1]} AGL`,
-        `${z > 0 ? '+' : z < 0 ? '\u2212' : ''}${Math.abs(z).toFixed(U.climb[2])} ${U.climb[1]}`, `${Math.round(q.speed * U.speed[0])} ${U.speed[1]}`].filter(Boolean).join(' \u00b7 ');
+      $('now3d').textContent = [`${two(w.getHours())}:${two(w.getMinutes())}:${two(w.getSeconds())}`, `${self.Hud.group(q.alt * U.alt[0])} ${U.alt[1]}`, up === null ? '' : `${self.Hud.group(up * U.alt[0])} ${U.alt[1]} nad terénem`,
+        `${z > 0 ? '+' : z < 0 ? '\u2212' : ''}${dec(Math.abs(z), U.climb[2])} ${U.climb[1]}`, `${Math.round(q.speed * U.speed[0])} ${U.speed[1]}`].filter(Boolean).join(' \u00b7 ');
       $('seek').value = D.sec; $('clock').textContent = `${mmss(D.sec)} / ${mmss(flightSecs())}`;
     }
     const c = view.getContext('2d');
@@ -127,22 +129,22 @@
     const track = S.track, gap = m => { if (D.on) { $('gap').hidden = !m; $('gap').textContent = m; } };
     if (D.track === track && D.view.land) { gap(D.note); D.view.moved = true; return; }
     if (D.loading === track) return;
-    D.loading = track; gap('Loading the map\u2026');
+    D.loading = track; gap('Načítám mapu\u2026');
     try {
       await self.Flight3D.ready();
       D.view = D.view || new self.Flight3D.View3D($('land'));
       D.view.size($('frame').clientWidth, $('frame').clientHeight, Math.min(2, devicePixelRatio || 1));
       roomKey = ''; data3d($('frame').clientWidth * D.view.k, $('frame').clientHeight * D.view.k);
-      const r = await D.view.load(track, opts.mapStyle, p => gap(`Loading terrain, ${Math.round(p * 100)}%`));
+      const r = await D.view.load(track, opts.mapStyle, p => gap(`Načítám terén, ${Math.round(p * 100)} %`));
       if (!r || track !== S.track) return;
       D.track = track; lastSec = null; dirtySpan = true;
-      D.note = r.land ? '' : `The terrain did not load (${r.why}). Switch to Video and back to try again.`;
+      D.note = r.land ? '' : `Terén se nenačetl (${why(r.why)}). Přepni na Video a zpět a zkusí se to znovu.`;
       D.view.setTrail(opts.trail); D.view.setTime(track.start + D.sec * 1000); follow(true);
       gap(D.note); redraw();
       if (r.land) await dress();
       if (D.on && D.auto && track === S.track && !matchMedia('(prefers-reduced-motion: reduce)').matches) { D.play = true; icon(); }
       D.auto = false;
-    } catch (e) { gap(`The 3D map could not start. ${e.message}`); }
+    } catch (e) { gap(`3D mapu se nepodařilo spustit. ${why(e.message)}`); }
     finally { if (D.loading === track) D.loading = null; }
   }
   // Satellite, topo or relief
@@ -150,12 +152,12 @@
   $('styles').innerHTML = Object.entries(STYLES).map(([k, s]) => `<button id="map-${k}" data-s="${k}">${s.name}</button>`).join('');
   function showStyle() {
     for (const k in STYLES) $('map-' + k).setAttribute('aria-pressed', k === opts.mapStyle);
-    $('mapCredit').innerHTML = STYLES[opts.mapStyle].credit ? `Picture: ${STYLES[opts.mapStyle].credit}.` : '';
+    $('mapCredit').innerHTML = STYLES[opts.mapStyle].credit ? `Podklad: ${STYLES[opts.mapStyle].credit}.` : '';
   }
   async function dress() {
     const want = opts.mapStyle, gap = m => { if (D.on && want === opts.mapStyle) { D.note = m; $('gap').hidden = !m; $('gap').textContent = m; } };
-    try { if (await D.view.setStyle(want, p => gap(`Loading ${STYLES[want].name.toLowerCase()}, ${Math.round(p * 100)}%`))) gap(''); }
-    catch (e) { gap(`${e.message}. Showing ${STYLES[D.view.style].name.toLowerCase()} instead.`); }
+    try { if (await D.view.setStyle(want, p => gap(`Načítám ${STYLES[want].what}, ${Math.round(p * 100)} %`))) gap(''); }
+    catch (e) { gap(`${why(e.message)}. Zobrazuju ${STYLES[D.view.style].what}.`); }
   }
   $('styles').onclick = e => {
     const k = e.target.dataset.s;
@@ -177,7 +179,7 @@
   $('as3d').onclick = () => show3d(true);
   $('follow').onclick = () => { if (D.view) follow(!D.view.follow); };
   $('home').onclick = () => { if (!D.view) return; follow(false); D.view.home(); };
-  $('rate').onclick = () => { D.rate = RATES[(RATES.indexOf(D.rate) + 1) % RATES.length]; $('rate').textContent = `${D.rate}\u00d7`; $('rate').setAttribute('aria-label', `Replay speed ${D.rate} times`); };
+  $('rate').onclick = () => { D.rate = RATES[(RATES.indexOf(D.rate) + 1) % RATES.length]; $('rate').textContent = `${D.rate}\u00d7`; $('rate').setAttribute('aria-label', `Rychlost přehrávání ${D.rate}\u00d7`); };
   $('data').onclick = () => { opts.mapData = !opts.mapData; keep(); if (D.view) D.view.dirty = true; };
   function keep() { try { localStorage.setItem(STORE, JSON.stringify(opts)); } catch {} }
 
@@ -202,7 +204,7 @@
     c.fillStyle = css.color; c.fillRect(X(D.on ? T.start + D.sec * 1000 : S.start + now() * 1000) - 1, 0, 2, h);
     const at = (S.start - T.start) / (T.end - T.start) * 100;
     line.setAttribute('aria-valuenow', Math.max(0, Math.min(100, at)).toFixed(1));
-    line.setAttribute('aria-valuetext', `Video starts at ${timeOf(S.start)}`);
+    line.setAttribute('aria-valuetext', `Video začíná v ${timeOf(S.start)}`);
   }
 
   function move(start) {
@@ -235,21 +237,21 @@
   function showSync() {
     const y = S.sync, T = S.track, el = $('syncText');
     $('auto').hidden = !(y && S.moved);
-    if (!y) return say(el, S.file ? 'Add the IGC track to match it.' : S.own ? 'Add the video to match it.' : 'Add both files and they are matched by time.');
+    if (!y) return say(el, S.file ? 'Přidej IGC záznam a spáruje se s videem.' : S.own ? 'Přidej video a spáruje se se záznamem.' : 'Přidej oba soubory a spárují se podle času.');
     if (S.moved) {
       const d = (S.start - y.start) / 1000;
-      return say(el, y.method === 'none' ? `Placed by hand. The video starts at ${timeOf(S.start)}.`
-        : `Placed by hand, ${Math.abs(d).toFixed(1)} s ${d < 0 ? 'earlier' : 'later'} than the automatic match.`);
+      return say(el, y.method === 'none' ? `Umístěno ručně. Video začíná v ${timeOf(S.start)}.`
+        : `Umístěno ručně, o ${dec(Math.abs(d), 1)} s ${d < 0 ? 'dřív' : 'později'} než při automatickém spárování.`);
     }
     if (y.method === 'gps') {
-      if (!y.cover) return say(el, `The GoPro's GPS says this video starts ${when(y.start)}, but the flight ran ${when(T.start)} to ${timeOf(T.end)}. This looks like the wrong track.`, 'bad');
-      if (y.apart !== null && y.apart > 500) return say(el, `The times overlap, but the camera was ${metres(y.apart)} from this track. Check that it is the right flight.`, 'bad');
-      const part = y.cover < 0.98 ? ` The track covers ${Math.round(y.cover * 100)}% of the video.` : '';
-      return say(el, `Matched by the GoPro's GPS clock.${y.apart !== null ? ` Camera and track are ${metres(y.apart)} apart.` : ''}${part}`, 'good');
+      if (!y.cover) return say(el, `Podle GPS v GoPro video začíná ${when(y.start)}, ale let je od ${when(T.start)} do ${timeOf(T.end)}. Nejspíš je to záznam z jiného letu.`, 'bad');
+      if (y.apart !== null && y.apart > 500) return say(el, `Časy se překrývají, ale kamera byla od trati ${metres(y.apart)} daleko. Zkontroluj, že je to správný let.`, 'bad');
+      const part = y.cover < 0.98 ? ` Záznam pokrývá ${Math.round(y.cover * 100)} % videa.` : '';
+      return say(el, `Spárováno podle času z GPS v GoPro.${y.apart !== null ? ` Kamera a trať jsou od sebe ${metres(y.apart)}.` : ''}${part}`, 'good');
     }
-    const why = S.tel.hasTelemetry ? 'The GoPro had no GPS fix in this video' : 'This file has no GoPro GPS data';
-    if (y.method === 'clock') return say(el, `${why}, so it is matched by the camera's clock${y.guessed ? ', with a guessed time zone' : ''}. That can be off by seconds or minutes: play to take-off or landing and tap the button below.`, 'bad');
-    say(el, `${why}, and the camera's clock does not fit this flight. Play to take-off or landing and tap the button below.`, 'bad');
+    const cause = S.tel.hasTelemetry ? 'GoPro v tomhle videu nemělo signál GPS' : 'V souboru nejsou data GPS z GoPro';
+    if (y.method === 'clock') return say(el, `${cause}, takže je video spárované podle hodin v kameře${y.guessed ? ' a s odhadnutým časovým pásmem' : ''}. Může to být o sekundy až minuty vedle. Najdi ve videu start nebo přistání a klepni na tlačítko níž.`, 'bad');
+    say(el, `${cause} a hodiny v kameře k tomuhle letu nesedí. Najdi ve videu start nebo přistání a klepni na tlačítko níž.`, 'bad');
   }
 
   // ---- files
@@ -263,7 +265,7 @@
       hud = new Hud(t, opts);
       $('pickTrack').classList.remove('need');
       $('pickTrack').firstChild.textContent = file.name;
-      $('trackName').textContent = [`${when(t.start)} to ${timeOf(t.end)}`, t.meta.glider].filter(Boolean).join(', ');
+      $('trackName').textContent = [`${when(t.start)} až ${timeOf(t.end)}`, t.meta.glider].filter(Boolean).join(', ');
       if (!S.file) { sampleTime = 0; samplePlaying = false; icon(); }
       ready(); match();
       if (D.on) { begin(); $('seek').max = flightSecs(); icon(); load3d(); }
@@ -273,7 +275,7 @@
   async function loadVideo(file) {
     fail('');
     const id = ++loadId;
-    $('videoName').textContent = 'Reading\u2026';
+    $('videoName').textContent = 'Načítám\u2026';
     try {
       const [info, tel] = await Promise.all([self.Exporter.inspect(file), self.GoPro.readTelemetry(file).catch(() => ({ gps: [], created: null, hasTelemetry: false }))]);
       if (id !== loadId) return;
@@ -286,20 +288,20 @@
       $('pickVideo').classList.remove('need');
       $('pickVideo').firstChild.textContent = file.name;
       const g = tel.gps.some(x => x.fix >= 2);
-      $('videoName').textContent = `${info.w} \u00d7 ${info.h}, ${Math.round(info.fps)} fps, ${mmss(info.duration)}. ` +
-        (g ? 'GPS data found' : tel.hasTelemetry ? 'GPS had no fix' : 'No GPS data. If you picked it from Photos, try the original from Files');
+      $('videoName').textContent = `${info.w} \u00d7 ${info.h}, ${Math.round(info.fps)} sn./s, ${mmss(info.duration)}. ` +
+        (g ? 'Data GPS nalezena' : tel.hasTelemetry ? 'GPS nemělo signál' : 'Bez dat GPS. Jestli je z Fotek, zkus originál ze Souborů');
       for (const o of $('short').options) o.disabled = +o.value > 1080 && Math.min(info.w, info.h) < +o.value;
       if ($('short').selectedOptions[0].disabled) $('short').value = '1080';
       ready(); match(); part();
     } catch (e) {
       if (id !== loadId) return;
-      $('videoName').textContent = S.info ? 'Still using the previous video' : 'Pick it from Files, not Photos';
-      fail(`Could not read ${file.name}. ${e.message}`);
+      $('videoName').textContent = S.info ? 'Zůstává předchozí video' : 'Vyber ho ze Souborů, ne z Fotek';
+      fail(`Soubor ${file.name} se nepodařilo přečíst. ${why(e.message)}`);
     }
   }
   // iPhones show no picture until the first play or seek.
   video.addEventListener('loadedmetadata', () => { video.currentTime = 0.01; });
-  video.addEventListener('error', () => { if (S.file) fail('This browser cannot play this video. On an iPhone, open the page in Safari.'); });
+  video.addEventListener('error', () => { if (S.file) fail('Tenhle prohlížeč video nepřehraje. Na iPhonu otevři stránku v Safari.'); });
 
   function pick(e) {
     const f = e.target.files[0]; e.target.value = '';
@@ -319,7 +321,7 @@
   // ---- playback
   const icon = () => {
     $('icon').setAttribute('d', playing() ? 'M4 2h4v16H4zM12 2h4v16h-4z' : 'M4 2l13 8-13 8z');
-    $('play').setAttribute('aria-label', playing() ? 'Pause' : 'Play');
+    $('play').setAttribute('aria-label', playing() ? 'Pozastavit' : 'Přehrát');
   };
   $('play').onclick = () => {
     if (D.on) { if (D.track !== S.track) return; D.auto = false; if (D.sec >= flightSecs()) D.sec = launch(); D.play = !D.play; icon(); return; }
@@ -346,8 +348,8 @@
     if (!S.file) return;
     const len = S.to - S.from, { w, h } = self.Exporter.frameSize(S.info.w, S.info.h, +$('short').value);
     const mb = len * self.Exporter.bitrate(w, h, S.info.fps) / 8e6;
-    $('partText').textContent = `${mmss(S.from)} to ${mmss(S.to)}, ${w} \u00d7 ${h}, up to about ${mb > 950 ? (mb / 1000).toFixed(1) + ' GB' : Math.max(1, Math.round(mb)) + ' MB'}. ` +
-      (S.own ? '' : 'Add the track to export.');
+    $('partText').textContent = `${mmss(S.from)} až ${mmss(S.to)}, ${w} \u00d7 ${h}, nejvýš asi ${mb > 950 ? dec(mb / 1000, 1) + ' GB' : Math.max(1, Math.round(mb)) + ' MB'}. ` +
+      (S.own ? '' : 'Ještě přidej IGC záznam.');
   }
   const cut = (a, b) => { if (!S.file) return; S.from = a; S.to = b; dropResult(); part(); };
   $('from').onclick = () => cut(now(), S.to > now() + 0.5 ? S.to : S.dur);
@@ -367,7 +369,7 @@
     if (S.busy) return;
     await show3d(false); dropResult(); video.pause();
     const ctl = new AbortController(); S.busy = ctl; lock(true);
-    $('bar').value = 0; $('barText').textContent = 'Starting\u2026';
+    $('bar').value = 0; $('barText').textContent = 'Začínám\u2026';
     let wake = null; try { wake = await navigator.wakeLock.request('screen'); } catch {}
     try {
       await fonts();
@@ -375,45 +377,45 @@
         onProgress(p, secs) {
           $('bar').value = p;
           const left = p > 0.02 && secs > 2 ? secs / p - secs : null;
-          $('barText').textContent = `${Math.floor(p * 100)}%${left !== null ? `, about ${mmss(left + 1)} left` : ''}`;
+          $('barText').textContent = `${Math.floor(p * 100)} %${left !== null ? `, zbývá asi ${mmss(left + 1)}` : ''}`;
         } });
       S.result = r;
-      say($('exportText'), `Ready: ${r.w} \u00d7 ${r.h}, ${(r.file.size / 1e6).toFixed(0)} MB.${r.silent ? ' The sound format could not be copied, so this video is silent.' : ''}`, 'good');
+      say($('exportText'), `Hotovo: ${r.w} \u00d7 ${r.h}, ${(r.file.size / 1e6).toFixed(0)} MB.${r.silent ? ' Formát zvuku nešlo zkopírovat, takže je video bez zvuku.' : ''}`, 'good');
       $('save').hidden = false;
     } catch (e) {
-      say($('exportText'), e.name === 'AbortError' ? 'Export cancelled.' : `Export stopped. ${e.message || e}`, e.name === 'AbortError' ? 'note' : 'bad');
+      say($('exportText'), e.name === 'AbortError' ? 'Zrušeno.' : `Video se nepodařilo vytvořit. ${why(String(e.message || e))}`, e.name === 'AbortError' ? 'note' : 'bad');
     } finally {
       try { await wake?.release(); } catch {}
       S.busy = null; lock(false); redraw();
     }
   };
-  $('cancel').onclick = () => { S.busy?.abort(); $('barText').textContent = 'Stopping\u2026'; };
+  $('cancel').onclick = () => { S.busy?.abort(); $('barText').textContent = 'Ruším\u2026'; };
   addEventListener('beforeunload', e => { if (S.busy) e.preventDefault(); });
 
-  const outName = () => S.file.name.replace(/\.[^.]*$/, '') + '-overlay.mp4';
+  const outName = () => S.file.name.replace(/\.[^.]*$/, '') + '-s-daty.mp4';
   const downloads = self.claude?.use ? self.claude.use('downloads').catch(() => null) : Promise.resolve(null);
   $('save').onclick = async () => {
     const file = new File([S.result.file], outName(), { type: 'video/mp4' }), out = $('exportText');
     try {
       if (self.claude?.use) {
         const d = await downloads;
-        if (!d) return say(out, 'Saving is not available here. Open this page in the Claude app or on claude.ai.', 'bad');
+        if (!d) return say(out, 'Tady nejde ukládat. Otevři stránku v aplikaci Claude nebo na claude.ai.', 'bad');
         await d.save({ filename: file.name, data: file });
-        say(out, 'Handed over for saving.', 'good');
+        say(out, 'Předáno k uložení.', 'good');
       } else if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
       else {
         const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       }
     } catch (e) {
-      if (e.code === 'declined' || e.name === 'AbortError') return say(out, 'Not saved. The video is still here if you want to try again.', 'note');
-      say(out, `Could not save. ${e.message || e.code || e} The video is still here, so you can try again.`, 'bad');
+      if (e.code === 'declined' || e.name === 'AbortError') return say(out, 'Neuloženo. Video tu pořád je, můžeš to zkusit znovu.', 'note');
+      say(out, `Uložení se nepovedlo. ${e.message || e.code || e} Video tu pořád je, můžeš to zkusit znovu.`, 'bad');
     }
   };
 
   // ---- start
   const fonts = () => Promise.race([
-    Promise.all([500, 600, 700].map(w => document.fonts.load(`${w} 40px "Barlow Semi Condensed"`, '0+\u2212\u00b0'))).catch(() => {}),
+    Promise.all([500, 600, 700].map(w => document.fonts.load(`${w} 40px "Barlow Semi Condensed"`, '0+\u2212\u00b0\u011b\u0161\u010d'))).catch(() => {}),
     new Promise(r => setTimeout(r, 4000))]);
   fonts().then(() => { hud = new Hud(S.track, opts); hud3 = null; if (D.view) D.view.dirty = true; redraw(); });
   self.Exporter.clear();

@@ -9,13 +9,13 @@
 
   const HEIGHTS = (z, x, y) => `https://elevation-tiles-prod.s3.amazonaws.com/terrarium/${z}/${x}/${y}.png`;
   const STYLES = {
-    satellite: { name: 'Satellite', top: 14, side: 3000, names: true,
+    satellite: { name: 'Satelit', what: 'satelitní snímky', failed: 'Satelitní snímky se nenačetly', top: 14, side: 3000, names: true,
       url: (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/${z}/${y}/${x}.jpg`,
-      credit: '<a href="https://cloudless.eox.at">EOxCloudless</a> by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2024), CC BY-NC-SA 4.0' },
-    topo: { name: 'Topo', top: 15, side: 2100, names: false,
+      credit: '<a href="https://cloudless.eox.at">EOxCloudless</a> od EOX IT Services GmbH (obsahuje upravená data Copernicus Sentinel 2024), CC BY-NC-SA 4.0' },
+    topo: { name: 'Topo', what: 'topo mapu', failed: 'Topo mapa se nenačetla', top: 15, side: 2100, names: false,
       url: (z, x, y) => `https://a.tile.opentopomap.org/${z}/${x}/${y}.png`,
-      credit: 'Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM; map style © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)' },
-    relief: { name: 'Relief', names: true, credit: '' },
+      credit: 'Mapová data © přispěvatelé <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, SRTM; styl mapy © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)' },
+    relief: { name: 'Reliéf', what: 'reliéf', names: true, credit: '' },
   };
 
   // Exact values: reading them back through a canvas is not safe, as Safari may add noise.
@@ -27,7 +27,7 @@
       if (type === 0x49484452) {
         w = v.getUint32(o + 8); h = v.getUint32(o + 12);
         n = { 2: 3, 6: 4 }[v.getUint8(o + 17)];
-        if (v.getUint8(o + 16) !== 8 || !n || v.getUint8(o + 20)) throw new Error('Unexpected terrain format');
+        if (v.getUint8(o + 16) !== 8 || !n || v.getUint8(o + 20)) throw new Error('Neznámý formát terénu');
       }
       if (type === 0x49444154) parts.push(new Uint8Array(buf, o + 8, len));
       o += len + 12;
@@ -67,7 +67,7 @@
     for (let k = 0; ; k++) {
       try {
         const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
-        if (!r.ok) throw Object.assign(new Error(`The map server answered ${r.status}`), { refused: r.status < 500 });
+        if (!r.ok) throw Object.assign(new Error(`mapový server vrátil chybu ${r.status}`), { refused: r.status < 500 });
         return r;
       } catch (e) { if (k || e.refused) throw e; await new Promise(f => setTimeout(f, 600)); }
     }
@@ -116,18 +116,18 @@
       } catch { missing++; }
       progress && progress(++done / jobs.length);
     });
-    if (missing > jobs.length * 0.2 || missing === done) throw new Error(`${S.name} did not load`);
+    if (missing > jobs.length * 0.2 || missing === done) throw new Error(S.failed);
     return canvas;
   }
 
   async function names(box) {
     const area = `SERVICE wikibase:box { ?i wdt:P625 ?c . bd:serviceParam wikibase:cornerSouthWest "Point(${box.w} ${box.s})"^^geo:wktLiteral . bd:serviceParam wikibase:cornerNorthEast "Point(${box.e} ${box.n})"^^geo:wktLiteral . }`;
     const ask = async (kind, what, few) => {
-      const q = `SELECT ?c ?v ?l ?n WHERE { hint:Query hint:optimizer "None" . ${area} ${what} ?i wikibase:sitelinks ?l . FILTER(?l>=${few}) ?i rdfs:label ?n . FILTER(lang(?n)="en") } ORDER BY DESC(?l) LIMIT 500`;
+      const q = `SELECT ?c ?v ?l ?n ?en WHERE { hint:Query hint:optimizer "None" . ${area} ${what} ?i wikibase:sitelinks ?l . FILTER(?l>=${few}) OPTIONAL { ?i rdfs:label ?cs . FILTER(lang(?cs)="cs") } OPTIONAL { ?i rdfs:label ?en . FILTER(lang(?en)="en") } BIND(COALESCE(?cs, ?en) AS ?n) FILTER(BOUND(?n)) } ORDER BY DESC(?l) LIMIT 500`;
       const r = await get('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(q));
       return (await r.json()).results.bindings.map(b => {
         const m = /Point\(([-\d.]+) ([-\d.]+)\)/.exec(b.c.value);
-        return m && { kind, lon: +m[1], lat: +m[2], value: Math.round(+b.v.value), rank: +b.l.value, name: b.n.value };
+        return m && { kind, lon: +m[1], lat: +m[2], value: Math.round(+b.v.value), rank: +b.l.value, name: b.n.value, en: b.en ? b.en.value : '' };
       }).filter(Boolean);
     };
     const all = await Promise.allSettled([
@@ -136,7 +136,7 @@
     const seen = new Set();
     return all.flatMap(a => a.status === 'fulfilled' ? a.value : []).filter(n => {
       const k = n.kind + n.name;
-      if (seen.has(k) || /\b(district|region|county|canton|province|arrondissement|voivodeship|municipality|division|tehsil|taluk|department|community|metropolitan)\b/i.test(n.name)) return false;
+      if (seen.has(k) || /\b(district|region|county|canton|province|arrondissement|voivodeship|municipality|division|tehsil|taluk|department|community|metropolitan|okres|kraj|obec|provincie|departement|region|distrikt)\b/i.test(n.name + ' | ' + n.en)) return false;
       return seen.add(k);
     });
   }

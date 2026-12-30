@@ -18,7 +18,7 @@
   }
 
   let libs = null;
-  const script = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/' + src; s.onload = ok; s.onerror = () => no(new Error('The 3D library did not load.')); document.head.append(s); });
+  const script = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/' + src; s.onload = ok; s.onerror = () => no(new Error('Nenačetla se 3D knihovna.')); document.head.append(s); });
   const ready = () => libs || (libs = LIBS.reduce((p, l) => p.then(() => script(l)), Promise.resolve()).catch(e => { libs = null; throw e; }));
 
   // Colours from the lowest to the highest ground of the area shown, so low hills read as well as the Alps.
@@ -368,7 +368,7 @@
       ctx.fillStyle = 'rgba(6,18,24,.55)'; ctx.beginPath(); ctx.arc(0, 0, 18, 0, 7); ctx.fill();
       ctx.fillStyle = '#ff5a36'; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(4.5, 0); ctx.lineTo(-4.5, 0); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(0, 14); ctx.lineTo(4.5, 0); ctx.lineTo(-4.5, 0); ctx.fill();
-      ctx.font = `700 13px ${FONT}`; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(6,18,24,.7)'; ctx.strokeText('N', 0, -19); ctx.fillText('N', 0, -19);
+      ctx.font = `700 13px ${FONT}`; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(6,18,24,.7)'; ctx.strokeText('S', 0, -19); ctx.fillText('S', 0, -19);
       ctx.restore();
       return true;
     }

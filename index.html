@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="cs">
 <head>
 <meta charset="utf-8">
-<title>Flight overlay</title>
-<meta name="claude:search" content="A phone tool that adds flight instruments to a GoPro video from an IGC flight log. Pick a video and a track; it matches them by GPS time, previews altitude, climb, speed and glide over the footage, exports a new MP4 on the device, and shows the flight on a turnable 3D terrain map anywhere in the world, with satellite or topographic pictures. Dark teal video stage above white controls. Also known as a paragliding telemetry overlay, HUD or video dashboard maker.">
+<title>Letová data ve videu</title>
+<meta name="claude:search" content="Nástroj do telefonu, který do videa z GoPro přidá letové přístroje z IGC záznamu. Vybereš video a záznam, spárují se podle času z GPS, náhled ukáže výšku, stoupání, rychlost a klouzavost, nové MP4 se vytvoří přímo v zařízení a let se přehraje na 3D mapě kdekoli na světě. Tmavě petrolejová plocha s videem nad bílým ovládáním. Paragliding telemetry overlay, HUD.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0b3b45">
@@ -63,93 +63,93 @@ progress{width:100%;height:12px;accent-color:var(--hot);display:block}
 </head>
 <body>
 <header>
-  <h1>Flight overlay</h1>
-  <p id="lead">Your IGC track on your GoPro video and on a 3D map. Files stay on your device.</p>
-  <div class="tabs" role="group" aria-label="View"><button id="asVideo" aria-pressed="true">Video</button><button id="as3d" aria-pressed="false">3D map</button></div>
+  <h1>Letová data ve videu</h1>
+  <p id="lead">Tvůj IGC záznam ve videu z GoPro a na 3D mapě. Soubory zůstávají v tvém zařízení.</p>
+  <div class="tabs" role="group" aria-label="Zobrazení"><button id="asVideo" aria-pressed="true">Video</button><button id="as3d" aria-pressed="false">3D mapa</button></div>
 </header>
 
 <div class="stage">
   <div class="frame" id="frame">
     <video id="video" playsinline preload="auto" hidden></video>
-    <canvas id="land" hidden aria-label="3D map of the flight. Drag to turn, pinch to zoom, two fingers to move."></canvas>
-    <canvas id="view" aria-label="Video preview with flight instruments"></canvas>
+    <canvas id="land" hidden aria-label="3D mapa letu. Tažením otáčíš, dvěma prsty přibližuješ a posouváš."></canvas>
+    <canvas id="view" aria-label="Náhled videa s letovými přístroji"></canvas>
     <p id="gap" hidden></p>
   </div>
   <div class="play">
-    <button id="play" aria-label="Play"><svg viewBox="0 0 20 20" aria-hidden="true"><path id="icon" d="M4 2l13 8-13 8z"/></svg></button>
-    <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position in the video">
+    <button id="play" aria-label="Přehrát"><svg viewBox="0 0 20 20" aria-hidden="true"><path id="icon" d="M4 2l13 8-13 8z"/></svg></button>
+    <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Pozice ve videu">
     <output id="clock">0:00</output>
   </div>
   <div class="map" id="mapbar" hidden>
     <p id="now3d"></p>
-    <div class="row" id="styles" role="group" aria-label="Map picture"></div>
-    <div class="row" id="trail" role="group" aria-label="Track shown"><button data-t="flown">Flown so far</button><button data-t="tail">Last 5 min</button><button data-t="all">Whole track</button></div>
-    <div class="row"><button id="follow" aria-pressed="false">Follow</button><button id="home">Overview</button><button id="rate" aria-label="Replay speed 30 times">30×</button><button id="data" aria-pressed="true">Data</button></div>
-    <p class="small">Drag to turn, pinch to zoom, two fingers to move. The white band is the part on your video. <span id="mapCredit"></span> Heights: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a> (SRTM, EU-DEM by Copernicus, data.gv.at and others). Names: Wikidata. These services see which area you look at, never your files.</p>
+    <div class="row" id="styles" role="group" aria-label="Mapový podklad"></div>
+    <div class="row" id="trail" role="group" aria-label="Zobrazená trať"><button data-t="flown">Od startu</button><button data-t="tail">Posl. 5 min</button><button data-t="all">Celá trať</button></div>
+    <div class="row"><button id="follow" aria-pressed="false">Sledovat</button><button id="home">Přehled</button><button id="rate" aria-label="Rychlost přehrávání 30×">30×</button><button id="data" aria-pressed="true">Data</button></div>
+    <p class="small">Tažením mapu otáčíš, dvěma prsty přibližuješ a posouváš. Bílý pruh je úsek z tvého videa. <span id="mapCredit"></span> Výšky: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a> (SRTM, EU-DEM z programu Copernicus, data.gv.at a další). Názvy: Wikidata. Tyto služby vidí, jakou oblast si prohlížíš, ale nikdy tvoje soubory.</p>
   </div>
 </div>
 
 <main>
   <section>
-    <h2>Files</h2>
+    <h2>Soubory</h2>
     <div class="picks">
-      <label class="pick need" id="pickVideo">Choose GoPro video<span id="videoName">Pick it from Files, not Photos: Photos can strip the GPS data used for matching</span>
+      <label class="pick need" id="pickVideo">Vybrat video z GoPro<span id="videoName">Vyber ho ze Souborů, ne z Fotek. Fotky můžou smazat data GPS, podle kterých se video páruje</span>
         <input id="videoFile" type="file" accept="video/*,.mp4,.mov"></label>
-      <label class="pick need" id="pickTrack">Choose IGC track<span id="trackName">Exported from your vario or flight app</span>
+      <label class="pick need" id="pickTrack">Vybrat IGC záznam<span id="trackName">Z varia nebo letové aplikace</span>
         <input id="trackFile" type="file"></label>
     </div>
     <p class="bad" id="fileError" role="alert" hidden></p>
-    <p class="note" id="sampleNote">Showing a made-up sample flight until you add your own.</p>
+    <p class="note" id="sampleNote">Zatím vidíš vymyšlený ukázkový let. Přidej svůj.</p>
   </section>
 
   <section>
-    <h2>Match video to flight</h2>
-    <p id="syncText" role="status">Add both files and they are matched by time.</p>
-    <canvas id="line" tabindex="0" role="slider" aria-label="When in the flight the video starts" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>
-    <p class="note" id="lineText">The whole flight by altitude. Drag the orange block to move the video.</p>
-    <div class="row" id="nudges" aria-label="Move the video in the flight">
-      <button data-n="-10">−10 s</button><button data-n="-1">−1 s</button><button data-n="-0.1">−0.1</button><button data-n="0.1">+0.1</button><button data-n="1">+1 s</button><button data-n="10">+10 s</button>
+    <h2>Spárování videa s letem</h2>
+    <p id="syncText" role="status">Přidej oba soubory a spárují se podle času.</p>
+    <canvas id="line" tabindex="0" role="slider" aria-label="Kdy během letu video začíná" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>
+    <p class="note" id="lineText">Celý let podle výšky. Tažením oranžového bloku video posuneš.</p>
+    <div class="row" id="nudges" aria-label="Posunout video v rámci letu">
+      <button data-n="-10">−10 s</button><button data-n="-1">−1 s</button><button data-n="-0.1">−0,1</button><button data-n="0.1">+0,1</button><button data-n="1">+1 s</button><button data-n="10">+10 s</button>
     </div>
-    <div class="row"><button id="atTakeoff">This frame is take-off</button><button id="atLanding">This frame is landing</button></div>
-    <button id="auto" hidden>Back to automatic match</button>
+    <div class="row"><button id="atTakeoff">Tady startuju</button><button id="atLanding">Tady přistávám</button></div>
+    <button id="auto" hidden>Zpět na automatické spárování</button>
   </section>
 
   <section>
-    <h2>Instruments</h2>
-    <p class="note">On the video and on the 3D map.</p>
+    <h2>Přístroje</h2>
+    <p class="note">Ve videu i na 3D mapě.</p>
     <div class="toggles" id="toggles"></div>
-    <div class="field"><label for="units">Units</label><select id="units"><option value="metric">m, km/h, m/s</option><option value="imperial">ft, mph, ft/min</option></select></div>
-    <div class="field"><label for="altSource">Altitude from</label><select id="altSource"><option value="gps">GPS</option><option value="baro">Pressure sensor</option></select></div>
-    <div class="field"><label for="size">Size</label><input id="size" type="range" min="0.6" max="1.3" step="0.05"></div>
+    <div class="field"><label for="units">Jednotky</label><select id="units"><option value="metric">m, km/h, m/s</option><option value="imperial">ft, mph, ft/min</option></select></div>
+    <div class="field"><label for="altSource">Výška podle</label><select id="altSource"><option value="gps">GPS</option><option value="baro">Tlakového čidla</option></select></div>
+    <div class="field"><label for="size">Velikost</label><input id="size" type="range" min="0.6" max="1.3" step="0.05"></div>
   </section>
 
   <section>
-    <h2>Export</h2>
-    <p id="partText">Add your video to export it.</p>
-    <div class="row"><button id="from">Start here</button><button id="to">End here</button><button id="whole">Whole video</button></div>
-    <div class="field"><label for="short">Resolution</label><select id="short"><option value="1080">1080p</option><option value="1440">1440p</option><option value="2160">4K</option></select></div>
-    <button class="go" id="export" disabled>Export video</button>
+    <h2>Uložení videa</h2>
+    <p id="partText">Nejdřív přidej video.</p>
+    <div class="row"><button id="from">Začít tady</button><button id="to">Skončit tady</button><button id="whole">Celé video</button></div>
+    <div class="field"><label for="short">Rozlišení</label><select id="short"><option value="1080">1080p</option><option value="1440">1440p</option><option value="2160">4K</option></select></div>
+    <button class="go" id="export" disabled>Vytvořit video</button>
     <div id="working" hidden>
       <progress id="bar" max="1" value="0"></progress>
       <p id="barText" role="status" style="margin-top:8px"></p>
-      <p class="note">Keep this page open and the screen on until it finishes.</p>
-      <button id="cancel" style="margin-top:10px">Cancel</button>
+      <p class="note">Nech stránku otevřenou a displej zapnutý, dokud to neskončí.</p>
+      <button id="cancel" style="margin-top:10px">Zrušit</button>
     </div>
     <p id="exportText" role="status" hidden></p>
-    <button class="go" id="save" hidden>Save video</button>
+    <button class="go" id="save" hidden>Uložit video</button>
   </section>
 </main>
-<p class="note" id="version" style="text-align:center;padding:0 16px 32px">Version 7</p>
+<p class="note" id="version" style="text-align:center;padding:0 16px 32px">Verze 8</p>
 
 <script src="vendor/mediabunny-1.66.7.min.js"></script>
-<script src="js/igc.js?v=7"></script>
-<script src="js/gopro.js?v=7"></script>
-<script src="js/sync.js?v=7"></script>
-<script src="js/hud.js?v=7"></script>
-<script src="js/sample.js?v=7"></script>
-<script src="js/export.js?v=7"></script>
-<script src="js/terrain.js?v=7"></script>
-<script src="js/view3d.js?v=7"></script>
-<script src="js/app.js?v=7"></script>
+<script src="js/igc.js?v=8"></script>
+<script src="js/gopro.js?v=8"></script>
+<script src="js/sync.js?v=8"></script>
+<script src="js/hud.js?v=8"></script>
+<script src="js/sample.js?v=8"></script>
+<script src="js/export.js?v=8"></script>
+<script src="js/terrain.js?v=8"></script>
+<script src="js/view3d.js?v=8"></script>
+<script src="js/app.js?v=8"></script>
 </body>
 </html>
