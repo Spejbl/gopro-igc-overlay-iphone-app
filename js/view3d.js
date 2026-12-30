@@ -21,11 +21,12 @@
   const script = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/' + src; s.onload = ok; s.onerror = () => no(new Error('The 3D library did not load.')); document.head.append(s); });
   const ready = () => libs || (libs = LIBS.reduce((p, l) => p.then(() => script(l)), Promise.resolve()).catch(e => { libs = null; throw e; }));
 
-  const RAMP = [[150, 122, 148, 112], [500, 137, 160, 122], [1000, 158, 170, 134], [1600, 172, 172, 142], [2100, 176, 168, 150], [2600, 192, 188, 180], [3000, 232, 236, 238], [4800, 250, 252, 253]];
-  function tint(h) {
-    let i = 1; while (i < RAMP.length - 1 && RAMP[i][0] < h) i++;
-    const a = RAMP[i - 1], b = RAMP[i], f = Math.max(0, Math.min(1, (h - a[0]) / (b[0] - a[0])));
-    return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f];
+  // Colours from the lowest to the highest ground of the area shown, so low hills read as well as the Alps.
+  const RAMP = [[0, 122, 166, 112], [0.2, 164, 190, 122], [0.42, 218, 210, 148], [0.64, 204, 168, 118], [0.84, 172, 142, 122], [1, 238, 234, 230]];
+  function tint(f) {
+    let i = 1; while (i < RAMP.length - 1 && RAMP[i][0] < f) i++;
+    const a = RAMP[i - 1], b = RAMP[i], k = Math.max(0, Math.min(1, (f - a[0]) / (b[0] - a[0])));
+    return [a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k];
   }
 
   class View3D {
@@ -105,24 +106,27 @@
     relief(g) {
       const T = root.THREE, { w, h } = g, mpp = this.mpp, W = w * mpp, H = h * mpp;
       // Picture: height tint, light from the north-west, contour lines.
-      const k = Math.min(4, 1400 / Math.max(w, h)), tw = Math.round(w * k), th = Math.round(h * k);
+      const k = Math.min(4, 1700 / Math.max(w, h)), tw = Math.round(w * k), th = Math.round(h * k);
       const hs = new Float32Array(tw * th);
       for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) { const v = g.height(g.x0 + (i + 0.5) / k, g.y0 + (j + 0.5) / k); hs[j * tw + i] = v; }
-      const cell = mpp / k, gap = Math.max(W, H) > 45000 ? 500 : 100, rgba = new Uint8Array(tw * th * 4);
+      const sorted = Float32Array.from({ length: 4000 }, (_, i) => hs[Math.floor(i * hs.length / 4000)]).sort();
+      const low = sorted[40], range = Math.max(250, sorted[3960] - low);
+      const gap = [10, 20, 50, 100, 200, 500].find(s => s >= Math.max(range / 28, Math.max(W, H) / 900)) || 500; // contour step
+      const cell = mpp / k, rgba = new Uint8Array(tw * th * 4);
       for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) {
         const p = j * tw + i, v = hs[p];
         const dx = (hs[j * tw + Math.min(tw - 1, i + 1)] - hs[j * tw + Math.max(0, i - 1)]) / (2 * cell);
         const dy = (hs[Math.min(th - 1, j + 1) * tw + i] - hs[Math.max(0, j - 1) * tw + i]) / (2 * cell);
-        const q = 1.5, len = Math.hypot(dx * q, dy * q, 1);
+        const q = Math.max(1.5, Math.min(2.6, 3200 / (range + 700))), len = Math.hypot(dx * q, dy * q, 1);
         const light = (dx * q * 0.55 + dy * q * 0.45 + 0.72) / len;
         const steep = Math.max(0, Math.min(1, (Math.hypot(dx, dy) - 0.65) / 0.5));
-        let c = tint(v);
+        let c = tint((v - low) / range);
         c = [c[0] + (148 - c[0]) * steep * 0.75, c[1] + (143 - c[1]) * steep * 0.75, c[2] + (138 - c[2]) * steep * 0.75];
         let s = 0.42 + 0.8 * Math.max(0, light);
         const slope = Math.hypot(dx, dy) * cell; // metres of height per texel
-        for (const [step, dark] of [[gap, 0.12], [gap * 5, 0.16]]) {
+        for (const [step, dark] of [[gap, 0.26], [gap * 5, 0.34]]) {
           const d = Math.abs(v / step - Math.round(v / step)) * step;
-          if (slope > 0.4) s *= 1 - dark * Math.max(0, 1 - d / Math.max(slope * 0.75, 0.5)) * Math.min(1, step / (slope * 3.5));
+          if (slope > gap / 250) s *= 1 - dark * Math.max(0, 1 - d / Math.max(slope * 0.75, 0.5)) * Math.min(1, step / (slope * 3.5));
         }
         rgba[p * 4] = Math.min(255, c[0] * s); rgba[p * 4 + 1] = Math.min(255, c[1] * s); rgba[p * 4 + 2] = Math.min(255, c[2] * s * 1.02); rgba[p * 4 + 3] = 255;
       }
@@ -205,7 +209,9 @@
         const x = this.X(t.lon[i]), z = this.Z(t.lat[i]), y = alts[i] + this.shift, gy = this.ground(t.lat[i], t.lon[i]);
         const top = Math.max(y, gy + 4);
         p.push(x, top, z); g.push(x, gy + this.hover, z);
-        c.push(...(t.vz[i] > 0.3 ? LIFT : t.vz[i] < -0.3 ? SINK : LEVEL));
+        const a = Math.max(0, t.index(t.t[i] - 10e3)), b = Math.min(t.n - 1, t.index(t.t[i] + 10e3)); // over 20 s: single fixes are noise
+        const up = b > a ? (alts[b] - alts[a]) / (t.t[b] - t.t[a]) * 1000 : 0;
+        c.push(...(up > 0.2 ? LIFT : up < -0.2 ? SINK : LEVEL));
         if (last) wall.push(...last[0], ...last[1], x, top, z, x, top, z, ...last[1], x, gy, z);
         last = [[x, top, z], [x, gy, z]];
       }
