@@ -14,7 +14,7 @@
   let hud = new Hud(S.track, opts), sampleTime = 0, samplePlaying = false, dirty = true, url = null, loadId = 0;
 
   // The 3D map runs over the whole flight on its own clock; the video view over the video.
-  const RATES = [1, 10, 30, 100];
+  const RATES = [1, 5, 10, 30, 100];
   const D = { on: false, view: null, track: null, sec: 0, play: false, rate: 30, note: '', begun: null, left: 0, auto: false };
   const now = () => S.file ? video.currentTime : sampleTime;
   const playing = () => D.on ? D.play : S.file ? !video.paused : samplePlaying;
