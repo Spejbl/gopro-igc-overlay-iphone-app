@@ -4,7 +4,7 @@
   const STORE = 'flight-overlay-options';
   const LABELS = { altitude: 'Altitude', climb: 'Climb rate', speed: 'Speed, heading', glide: 'Glide ratio', map: 'Track map', profile: 'Altitude profile', clock: 'Clock, airtime' };
 
-  let opts = { ...DEFAULTS, short: '1080', mapStyle: 'satellite', mapData: true };
+  let opts = { ...DEFAULTS, short: '1080', mapStyle: 'satellite', mapData: true, trail: 'flown' };
   try { opts = { ...opts, ...JSON.parse(localStorage.getItem(STORE) || '{}') }; } catch {}
 
   const video = $('video'), view = $('view'), line = $('line');
@@ -15,7 +15,7 @@
 
   // The 3D map runs over the whole flight on its own clock; the video view over the video.
   const RATES = [1, 10, 30, 100];
-  const D = { on: false, view: null, track: null, sec: 0, play: false, rate: 30, note: '' };
+  const D = { on: false, view: null, track: null, sec: 0, play: false, rate: 30, note: '', begun: null, left: 0, auto: false };
   const now = () => S.file ? video.currentTime : sampleTime;
   const playing = () => D.on ? D.play : S.file ? !video.paused : samplePlaying;
   const mmss = s => { const v = Math.max(0, Math.floor(s)); return (v >= 3600 ? Math.floor(v / 3600) + ':' + two(Math.floor(v / 60) % 60) : Math.floor(v / 60)) + ':' + two(v % 60); };
@@ -95,13 +95,22 @@
   let dirty3 = null;
   let dirtySpan = true;
 
+  // A flight first plays from its take-off, on its own once the map is there.
+  const launch = () => Math.max(0, (S.track.t[S.track.takeoff] - S.track.start) / 1000 - 5);
+  function begin() { D.begun = S.track; D.sec = launch(); D.play = false; D.auto = true; }
+  function follow(f) { D.view.setFollow(f); $('follow').setAttribute('aria-pressed', f); }
+
   async function show3d(on) {
     if (S.busy || on === D.on) return;
-    if (on) { video.pause(); D.sec = Math.max(0, Math.min(flightSecs(), (S.start + now() * 1000 - S.track.start) / 1000)); }
-    else {
-      D.play = false;
+    if (on) {
+      video.pause();
+      if (D.begun !== S.track) begin();
+      else if (Math.abs(now() - D.left) > 0.5) D.sec = Math.max(0, Math.min(flightSecs(), (S.start + now() * 1000 - S.track.start) / 1000)); // the video has moved on
+    } else {
+      D.play = D.auto = false;
       const t = (S.track.start + D.sec * 1000 - S.start) / 1000; // carry on from the same moment if the video has it
       if (t >= 0 && t < S.dur) { if (S.file) video.currentTime = t; else sampleTime = t; }
+      D.left = now();
     }
     D.on = on; lastSec = null;
     $('asVideo').setAttribute('aria-pressed', !on); $('as3d').setAttribute('aria-pressed', on);
@@ -128,8 +137,11 @@
       if (!r || track !== S.track) return;
       D.track = track; lastSec = null; dirtySpan = true;
       D.note = r.land ? '' : `The terrain did not load (${r.why}). Switch to Video and back to try again.`;
+      D.view.setTrail(opts.trail); D.view.setTime(track.start + D.sec * 1000); follow(true);
       gap(D.note); redraw();
       if (r.land) await dress();
+      if (D.on && D.auto && track === S.track && !matchMedia('(prefers-reduced-motion: reduce)').matches) { D.play = true; icon(); }
+      D.auto = false;
     } catch (e) { gap(`The 3D map could not start. ${e.message}`); }
     finally { if (D.loading === track) D.loading = null; }
   }
@@ -153,10 +165,18 @@
     if (D.view && D.view.land && D.track === S.track) dress();
   };
   showStyle();
+  function showTrail() { for (const b of $('trail').children) b.setAttribute('aria-pressed', b.dataset.t === opts.trail); }
+  $('trail').onclick = e => {
+    const k = e.target.dataset.t;
+    if (!k) return;
+    opts.trail = k; showTrail(); keep();
+    if (D.view) D.view.setTrail(k);
+  };
+  showTrail();
   $('asVideo').onclick = () => show3d(false);
   $('as3d').onclick = () => show3d(true);
-  $('follow').onclick = () => { if (!D.view) return; const f = !D.view.follow; D.view.setFollow(f); $('follow').setAttribute('aria-pressed', f); };
-  $('home').onclick = () => { if (!D.view) return; D.view.setFollow(false); $('follow').setAttribute('aria-pressed', false); D.view.home(); };
+  $('follow').onclick = () => { if (D.view) follow(!D.view.follow); };
+  $('home').onclick = () => { if (!D.view) return; follow(false); D.view.home(); };
   $('rate').onclick = () => { D.rate = RATES[(RATES.indexOf(D.rate) + 1) % RATES.length]; $('rate').textContent = `${D.rate}\u00d7`; $('rate').setAttribute('aria-label', `Replay speed ${D.rate} times`); };
   $('data').onclick = () => { opts.mapData = !opts.mapData; keep(); if (D.view) D.view.dirty = true; };
   function keep() { try { localStorage.setItem(STORE, JSON.stringify(opts)); } catch {} }
@@ -246,7 +266,7 @@
       $('trackName').textContent = [`${when(t.start)} to ${timeOf(t.end)}`, t.meta.glider].filter(Boolean).join(', ');
       if (!S.file) { sampleTime = 0; samplePlaying = false; icon(); }
       ready(); match();
-      if (D.on) { D.sec = 0; D.play = false; $('seek').max = flightSecs(); icon(); load3d(); }
+      if (D.on) { begin(); $('seek').max = flightSecs(); icon(); load3d(); }
     } catch (e) { fail(e.message); }
   }
 
@@ -302,14 +322,14 @@
     $('play').setAttribute('aria-label', playing() ? 'Pause' : 'Play');
   };
   $('play').onclick = () => {
-    if (D.on) { if (D.track !== S.track) return; if (D.sec >= flightSecs()) D.sec = 0; D.play = !D.play; icon(); return; }
+    if (D.on) { if (D.track !== S.track) return; D.auto = false; if (D.sec >= flightSecs()) D.sec = launch(); D.play = !D.play; icon(); return; }
     if (!S.file) { samplePlaying = !samplePlaying; icon(); return; }
     video.paused ? video.play().catch(() => {}) : video.pause();
   };
   for (const n of ['play', 'pause', 'ended']) video.addEventListener(n, () => { icon(); redraw(); });
   for (const n of ['seeked', 'loadeddata', 'timeupdate']) video.addEventListener(n, redraw);
   $('seek').max = S.dur;
-  $('seek').oninput = e => { const v = +e.target.value; if (D.on) { D.sec = v; return redraw(); } if (S.file) video.currentTime = v; else sampleTime = Math.min(v, S.dur - 0.01); redraw(); };
+  $('seek').oninput = e => { const v = +e.target.value; if (D.on) { D.auto = false; D.sec = v; return redraw(); } if (S.file) video.currentTime = v; else sampleTime = Math.min(v, S.dur - 0.01); redraw(); };
 
   // ---- instruments
   $('toggles').innerHTML = Object.entries(LABELS).map(([k, v]) => `<label><input type="checkbox" id="on-${k}">${v}</label>`).join('');

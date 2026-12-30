@@ -6,7 +6,7 @@ Video and track are read, matched, drawn and encoded in the browser. They are ne
 
 - **Matching.** Uses the UTC time in the GoPro's GPS telemetry (`GPS5`/`GPSU` and `GPS9`). Without a GPS fix it falls back to the camera clock, then to marking take-off or landing by hand.
 - **Export.** WebCodecs decodes and encodes; the original sound is copied unchanged. Up to 4K.
-- **3D map.** Worldwide terrain with a satellite, topographic or relief picture, loaded live from free services that need no key. They see which area is viewed, never the files. Without a connection the track is drawn over a plain grid. The instruments from the video are shown on it too, with height above ground; the Data button hides them.
+- **3D map.** Worldwide terrain with a satellite, topographic or relief picture, loaded live from free services that need no key. They see which area is viewed, never the files. Without a connection the track is drawn over a plain grid. The instruments from the video are shown on it too, with height above ground; the Data button hides them. The replay starts at take-off and draws the track as it is flown; it can also show only the last 5 minutes, or the whole track.
 
 There is no build step. For each release, raise the number in `?v=` and `#version` in `index.html`, so browsers do not mix old and new files. Serve the folder over HTTPS (or `localhost`):
 

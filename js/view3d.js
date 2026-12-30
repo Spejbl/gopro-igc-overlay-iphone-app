@@ -5,6 +5,18 @@
   const LIFT = [0.78, 0.95, 0.3], SINK = [1, 0.42, 0.28], LEVEL = [1, 1, 1];
   const LIBS = ['three-0.147.0.min.js', 'three-extras/OrbitControls.js', 'three-extras/LineSegmentsGeometry.js', 'three-extras/LineGeometry.js', 'three-extras/LineMaterial.js', 'three-extras/LineSegments2.js', 'three-extras/Line2.js'];
 
+  const RECENT = 5 * 60e3; // the part of the trail drawn in full: flight time, not replay time
+
+  // Lets a line end at the glider and thin out behind it, without touching its points.
+  function growing(m) {
+    Object.assign(m.uniforms, { uHead: { value: -1 }, uOld: { value: 0 }, uDrop: { value: false }, uTip: { value: new root.THREE.Vector3() } });
+    m.vertexShader = m.vertexShader
+      .replace('void main() {', 'uniform int uHead, uOld; uniform bool uDrop; uniform vec3 uTip;\nvoid main() {\n bool old = gl_InstanceID < uOld; vec3 lineEnd = gl_InstanceID == uHead ? uTip : instanceEnd;')
+      .replace('vec4( instanceEnd, 1.0 )', 'vec4( lineEnd, 1.0 )')
+      .replace('offset *= linewidth;', 'offset *= linewidth * ( old ? 0.55 : 1.0 );')
+      .replace('gl_Position = clip;', 'gl_Position = old && uDrop ? vec4( 2.0, 2.0, 2.0, 1.0 ) : clip;');
+  }
+
   let libs = null;
   const script = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/' + src; s.onload = ok; s.onerror = () => no(new Error('The 3D library did not load.')); document.head.append(s); });
   const ready = () => libs || (libs = LIBS.reduce((p, l) => p.then(() => script(l)), Promise.resolve()).catch(e => { libs = null; throw e; }));
@@ -26,7 +38,7 @@
       this.ctl = new T.OrbitControls(this.cam, canvas);
       Object.assign(this.ctl, { enableDamping: true, dampingFactor: 0.12, maxPolarAngle: 1.5, screenSpacePanning: false, zoomSpeed: 1.1 });
       this.ctl.addEventListener('change', () => { this.moved = true; });
-      this.follow = false; this.time = 0; this.dirty = true; this.moved = true; this.labels = []; this.shown = [];
+      this.follow = false; this.time = 0; this.trail = 'flown'; this.dirty = true; this.moved = true; this.labels = []; this.shown = [];
       this.inset = 0; this.blocked = [];
       canvas.addEventListener('webglcontextlost', e => e.preventDefault());
       canvas.addEventListener('webglcontextrestored', () => { this.moved = true; });
@@ -170,12 +182,12 @@
       return 0;
     }
 
-    line(points, colours, width, opts) {
+    line(points, times, colours, width, opts) {
       const T = root.THREE, g = new T.LineGeometry();
       g.setPositions(points); if (colours) g.setColors(colours);
       const m = new T.LineMaterial({ linewidth: width, vertexColors: !!colours, color: 0xffffff, transparent: true, ...opts });
-      m.px = width; this.lines.push(m);
-      const l = new T.Line2(g, m); l.frustumCulled = false; this.scene.add(l); this.sized = false;
+      growing(m); this.lines.push(m);
+      const l = new T.Line2(g, m); m.line = l; m.times = times; l.frustumCulled = false; this.scene.add(l); this.sized = false;
       return l;
     }
 
@@ -186,23 +198,24 @@
       const step = Math.max(1, Math.ceil(t.n / 6000)), idx = [];
       for (let i = 0; i < t.n; i += step) idx.push(i);
       if (idx[idx.length - 1] !== t.n - 1) idx.push(t.n - 1);
-      const p = [], c = [], g = [], wall = [];
+      const p = [], c = [], g = [], wall = [], when = idx.map(i => t.t[i]);
+      this.hover = Math.max(6, this.radius * 0.001);
       let last = null;
       for (const i of idx) {
         const x = this.X(t.lon[i]), z = this.Z(t.lat[i]), y = alts[i] + this.shift, gy = this.ground(t.lat[i], t.lon[i]);
         const top = Math.max(y, gy + 4);
-        p.push(x, top, z); g.push(x, gy + Math.max(6, this.radius * 0.001), z);
+        p.push(x, top, z); g.push(x, gy + this.hover, z);
         c.push(...(t.vz[i] > 0.3 ? LIFT : t.vz[i] < -0.3 ? SINK : LEVEL));
         if (last) wall.push(...last[0], ...last[1], x, top, z, x, top, z, ...last[1], x, gy, z);
         last = [[x, top, z], [x, gy, z]];
       }
       const wg = new T.BufferGeometry(); wg.setAttribute('position', new T.Float32BufferAttribute(wall, 3));
       const wm = new T.Mesh(wg, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1, side: T.DoubleSide, depthWrite: false }));
-      wm.renderOrder = 1; this.scene.add(wm);
-      const trace = this.line(g, null, 2.5, { color: 0x10242b, opacity: 0.45, depthWrite: false });
-      trace.renderOrder = 2; this.trace = trace.material;
-      this.line(p, null, 6, { color: 0x10242b, opacity: 0.75, depthWrite: false }).renderOrder = 3;
-      this.line(p, c, 3.4, {}).renderOrder = 5;
+      wm.renderOrder = 1; wm.frustumCulled = false; this.scene.add(wm); this.wall = { geo: wg, times: when };
+      const trace = this.line(g, when, null, 2.5, { color: 0x10242b, opacity: 0.45, depthWrite: false });
+      trace.renderOrder = 2; this.trace = trace.material; this.trace.low = true;
+      this.line(p, when, null, 6, { color: 0x10242b, opacity: 0.75, depthWrite: false }).renderOrder = 3;
+      this.line(p, when, c, 3.4, {}).renderOrder = 5;
       if (this.span) this.setVideo(...this.span);
     }
 
@@ -212,10 +225,30 @@
       if (this.seg) { this.scene.remove(this.seg); this.lines = this.lines.filter(m => m !== this.seg.material); this.seg.geometry.dispose(); this.seg.material.dispose(); this.seg = null; }
       const t = this.track;
       if (!t || !this.lines || b <= t.start || a >= t.end || a === null) { this.dirty = true; return; }
-      const p = [], n = 160, s = Math.max(a, t.start), e = Math.min(b, t.end);
-      for (let k = 0; k <= n; k++) { const q = this.place(s + (e - s) * k / n); p.push(q.x, q.y, q.z); }
-      this.seg = this.line(p, null, 13, { color: 0xffffff, opacity: 0.6, depthWrite: false }); this.seg.renderOrder = 4;
+      const p = [], when = [], n = 160, s = Math.max(a, t.start), e = Math.min(b, t.end);
+      for (let k = 0; k <= n; k++) { const at = s + (e - s) * k / n, q = this.place(at); p.push(q.x, q.y, q.z); when.push(at); }
+      this.seg = this.line(p, when, null, 13, { color: 0xffffff, opacity: 0.6, depthWrite: false }); this.seg.renderOrder = 4;
+      this.grow();
+    }
+
+    // 'flown': from take-off to the glider, the last minutes in full. 'tail': those minutes alone. 'all': the whole flight.
+    setTrail(mode) { this.trail = mode; this.grow(); }
+    grow() {
       this.dirty = true;
+      if (!this.at || !this.lines) return;
+      const all = this.trail === 'all', ms = this.time, a = this.at;
+      const index = (t, x) => { let lo = 0, hi = t.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (t[m] <= x) lo = m; else hi = m - 1; } return lo; };
+      for (const m of this.lines) {
+        const u = m.uniforms, t = m.times, n = t.length - 1, h = Math.min(n - 1, index(t, ms)), past = ms >= t[n];
+        m.line.visible = all || ms > t[0];
+        m.line.geometry.instanceCount = all ? n : h + 1;
+        u.uHead.value = all || past ? -1 : h;
+        u.uOld.value = all ? 0 : ms - RECENT >= t[n] ? n : index(t, ms - RECENT);
+        u.uDrop.value = this.trail === 'tail' || !!m.low;
+        u.uTip.value.set(a.x, m.low ? a.gy + this.hover : a.y, a.z);
+      }
+      const w = this.wall, h = index(w.times, ms), o = index(w.times, ms - RECENT);
+      if (all) w.geo.setDrawRange(0, Infinity); else w.geo.setDrawRange(o * 6, (h - o) * 6);
     }
 
     place(ms) {
@@ -247,7 +280,11 @@
         const T = root.THREE, to = new T.Vector3(p.x, p.y, p.z), d = to.clone().sub(this.ctl.target);
         this.ctl.target.add(d); this.cam.position.add(d); this.moved = true;
       }
-      this.time = ms; this.at = p; this.dirty = true;
+      this.time = ms; this.at = p; this.grow();
+      if (this.follow && !this.visible(p.x, p.y + 5, p.z)) { // a mountain is in the way: look from higher up
+        const T = root.THREE, o = new T.Spherical().setFromVector3(this.cam.position.clone().sub(this.ctl.target));
+        if (o.phi > 0.35) { o.phi = Math.max(0.35, o.phi - 0.03); this.cam.position.setFromSpherical(o).add(this.ctl.target); }
+      }
     }
 
     setFollow(on) {
