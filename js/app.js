@@ -486,7 +486,7 @@
         } });
       S.result = r;
       const bare = r.frames - r.marked;
-      say($('exportText'), `Hotovo: ${r.w} \u00d7 ${r.h}, ${(r.file.size / 1e6).toFixed(0)} MB.${r.silent ? ' Formát zvuku nešlo zkopírovat, takže je video bez zvuku.' : ''}${!r.marked ? ' Ve videu ale nejsou žádné údaje, zkontroluj spárování s letem.' : bare > r.frames * 0.02 ? ` Údaje jsou v ${Math.round(r.marked / r.frames * 100)} % videa.` : ' Údaje jsou v celém videu.'}`, r.marked ? 'good' : 'bad');
+      say($('exportText'), `Hotovo: ${r.w} \u00d7 ${r.h}, ${(r.file.size / 1e6).toFixed(0)} MB.${r.silent ? ' Formát zvuku nešlo zkopírovat, takže je video bez zvuku.' : ''}${!r.marked ? ' Ve videu ale nejsou žádné údaje, zkontroluj spárování s letem.' : r.seen === false ? ` Údaje se ale do videa nezapsaly. Pošli mi prosím tuhle hlášku: zápis ${r.way}, ${r.codec}.` : bare > r.frames * 0.02 ? ` Údaje jsou v ${Math.round(r.marked / r.frames * 100)} % videa.` : ' Údaje jsou v celém videu.'}`, r.marked && r.seen !== false ? 'good' : 'bad');
       $('save').hidden = false;
     } catch (e) {
       say($('exportText'), e.name === 'AbortError' ? 'Zrušeno.' : `Video se nepodařilo vytvořit. ${why(String(e.message || e))}`, e.name === 'AbortError' ? 'note' : 'bad');
@@ -508,11 +508,17 @@
         if (!d) return say(out, 'Tady nejde ukládat. Otevři stránku v aplikaci Claude nebo na claude.ai.', 'bad');
         await d.save({ filename: file.name, data: file });
         say(out, 'Předáno k uložení.', 'good');
-      } else if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
-      else {
-        const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        return;
       }
+      // iPhones save through the share sheet. Elsewhere download: Chrome on Android refuses to share more than 50 MB.
+      const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+      if (apple && navigator.canShare?.({ files: [file] })) {
+        try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') throw e; }
+      }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 600000); // large files take a while to copy
+      say(out, `Video ${file.name} se ukládá do stažených souborů.`, 'good');
     } catch (e) {
       if (e.code === 'declined' || e.name === 'AbortError') return say(out, 'Neuloženo. Video tu pořád je, můžeš to zkusit znovu.', 'note');
       say(out, `Uložení se nepovedlo. ${e.message || e.code || e} Video tu pořád je, můžeš to zkusit znovu.`, 'bad');
