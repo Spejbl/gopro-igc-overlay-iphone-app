@@ -48,6 +48,13 @@ button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visib
 .pick span{font-weight:400;color:var(--soft);font-size:15px;overflow-wrap:anywhere}
 .pick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
 .pick.need{background:var(--hot);color:var(--hotink)}.pick.need span{color:var(--hotink)}
+h3{font:600 18px/1.2 Barlow,system-ui,sans-serif;margin:0}
+#saved{display:grid;gap:10px}
+#flights{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+#flights li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;background:var(--fill);border-radius:10px;box-shadow:inset 4px 0 0 transparent}
+#flights li.on{box-shadow:inset 4px 0 0 var(--hot)}
+#flights button{background:none;text-align:left}#flights .del{color:var(--soft);min-width:44px;text-align:center}#flights .del.sure{color:var(--bad)}
+#flights span{display:block;font-weight:400;font-size:15px;color:var(--soft);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .note{color:var(--soft);font-size:15px}.good{color:var(--good);font-weight:500}.bad{color:var(--bad);font-weight:500}
 #line{display:block;width:100%;height:110px;background:var(--fill);border-radius:10px;touch-action:pan-y;cursor:ew-resize}
 .row{display:grid;gap:8px;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
@@ -96,9 +103,15 @@ progress{width:100%;height:12px;accent-color:var(--hot);display:block}
       <label class="pick need" id="pickVideo">Vybrat video z GoPro<span id="videoName">Vyber ho ze Souborů, ne z Fotek. Fotky můžou smazat data GPS, podle kterých se video páruje</span>
         <input id="videoFile" type="file" accept="video/*,.mp4,.mov"></label>
       <label class="pick need" id="pickTrack">Vybrat IGC záznam<span id="trackName">Z varia nebo letové aplikace</span>
-        <input id="trackFile" type="file"></label>
+        <input id="trackFile" type="file" multiple></label>
     </div>
     <p class="bad" id="fileError" role="alert" hidden></p>
+    <div id="saved" hidden>
+      <h3>Moje lety</h3>
+      <ul id="flights"></ul>
+      <button id="more" hidden></button>
+      <p class="note">Uložené jen v tomhle prohlížeči. Naposledy otevřený let se načte sám.</p>
+    </div>
     <p class="note" id="sampleNote">Zatím vidíš vymyšlený ukázkový let. Přidej svůj.</p>
   </section>
 
@@ -139,17 +152,18 @@ progress{width:100%;height:12px;accent-color:var(--hot);display:block}
     <button class="go" id="save" hidden>Uložit video</button>
   </section>
 </main>
-<p class="note" id="version" style="text-align:center;padding:0 16px 32px">Verze 8</p>
+<p class="note" id="version" style="text-align:center;padding:0 16px 32px">Verze 9</p>
 
 <script src="vendor/mediabunny-1.66.7.min.js"></script>
-<script src="js/igc.js?v=8"></script>
-<script src="js/gopro.js?v=8"></script>
-<script src="js/sync.js?v=8"></script>
-<script src="js/hud.js?v=8"></script>
-<script src="js/sample.js?v=8"></script>
-<script src="js/export.js?v=8"></script>
-<script src="js/terrain.js?v=8"></script>
-<script src="js/view3d.js?v=8"></script>
-<script src="js/app.js?v=8"></script>
+<script src="js/igc.js?v=9"></script>
+<script src="js/gopro.js?v=9"></script>
+<script src="js/sync.js?v=9"></script>
+<script src="js/hud.js?v=9"></script>
+<script src="js/sample.js?v=9"></script>
+<script src="js/export.js?v=9"></script>
+<script src="js/terrain.js?v=9"></script>
+<script src="js/view3d.js?v=9"></script>
+<script src="js/flights.js?v=9"></script>
+<script src="js/app.js?v=9"></script>
 </body>
 </html>

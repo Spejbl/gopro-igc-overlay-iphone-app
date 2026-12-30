@@ -209,7 +209,12 @@
 
   function move(start) {
     S.start = start; S.moved = true; dirtySpan = true; dropResult(); showSync(); redraw();
+    if (!S.file || !S.own) return;
+    const at = [S.flight, videoId(), start];
+    clearTimeout(placing); placing = setTimeout(() => self.Flights.place(...at).catch(() => {}), 400);
   }
+  let placing = 0;
+  const videoId = () => `${S.file.name}|${S.file.size}`;
   let grab = null;
   line.addEventListener('pointerdown', e => { if (!S.busy) { grab = { x: e.clientX, start: S.start }; line.setPointerCapture(e.pointerId); } });
   line.addEventListener('pointermove', e => {
@@ -224,14 +229,20 @@
   $('nudges').addEventListener('click', e => { const n = e.target.dataset.n; if (n) move(S.start + n * 1000); });
   $('atTakeoff').onclick = () => move(S.track.t[S.track.takeoff] - now() * 1000);
   $('atLanding').onclick = () => move(S.track.t[S.track.landing] - now() * 1000);
-  $('auto').onclick = () => { match(); redraw(); };
+  $('auto').onclick = () => { clearTimeout(placing); self.Flights.place(S.flight, videoId(), null).catch(() => {}); match(true); redraw(); };
 
   // ---- matching
-  function match() {
+  function match(afresh) {
     dirtySpan = true; S.moved = false; dropResult();
     if (S.file && S.own) { S.sync = self.Sync.solve(S.track, S.tel, S.dur); S.start = S.sync.start; }
     else { S.sync = null; S.start = S.own ? S.track.t[S.track.takeoff] : SAMPLE_AT; }
     showSync();
+    if (!S.sync || afresh) return;
+    const id = S.flight, file = S.file; // a video placed by hand before goes back to its place
+    self.Flights.placed(id, videoId()).then(at => {
+      if (at === undefined || S.flight !== id || S.file !== file || S.moved || S.busy) return;
+      S.start = at; S.moved = true; dirtySpan = true; showSync(); redraw();
+    }).catch(() => {});
   }
 
   function showSync() {
@@ -257,19 +268,80 @@
   // ---- files
   const fail = m => say($('fileError'), m, 'bad');
 
-  async function loadTrack(file) {
+  // Opens one or more IGC files: all are kept, the latest flight is shown.
+  async function loadTracks(files) {
     fail('');
-    try {
-      const t = self.IGC.parse(await file.text());
-      S.track = t; S.own = true;
-      hud = new Hud(t, opts);
-      $('pickTrack').classList.remove('need');
-      $('pickTrack').firstChild.textContent = file.name;
-      $('trackName').textContent = [`${when(t.start)} až ${timeOf(t.end)}`, t.meta.glider].filter(Boolean).join(', ');
-      if (!S.file) { sampleTime = 0; samplePlaying = false; icon(); }
-      ready(); match();
-      if (D.on) { begin(); $('seek').max = flightSecs(); icon(); load3d(); }
-    } catch (e) { fail(e.message); }
+    const good = [], bad = [];
+    for (const f of files) {
+      try { const text = await f.text(); good.push({ t: self.IGC.parse(text), name: f.name, text }); }
+      catch (e) { bad.push(files.length > 1 ? `${f.name}: ${e.message}` : e.message); }
+    }
+    if (good.length) {
+      const g = good.reduce((a, b) => b.t.start > a.t.start ? b : a);
+      openTrack(g.t, g.name);
+      for (const x of good) try { await self.Flights.save(x.t, x.name, x.text); } catch { bad.push('Let je otevřený, ale do prohlížeče se ho nepodařilo uložit.'); break; }
+      remember(); listFlights();
+    }
+    if (bad.length) fail(bad.join(' '));
+  }
+  const loadTrack = f => loadTracks([f]);
+
+  function openTrack(t, name) {
+    S.track = t; S.own = true; S.flight = self.Flights.idOf(t);
+    hud = new Hud(t, opts);
+    $('pickTrack').classList.remove('need');
+    $('pickTrack').firstChild.textContent = name;
+    $('trackName').textContent = [`${when(t.start)} až ${timeOf(t.end)}`, t.meta.glider].filter(Boolean).join(', ');
+    if (!S.file) { sampleTime = 0; samplePlaying = false; icon(); }
+    ready(); match();
+    if (D.on) { begin(); $('seek').max = flightSecs(); icon(); load3d(); }
+  }
+
+  // ---- saved flights
+  const LAST = 'flight-overlay-last', FEW = 5;
+  let showAll = false;
+  const remember = () => { try { localStorage.setItem(LAST, S.flight); } catch {} };
+  async function openSaved(f) {
+    if (S.busy) return;
+    fail('');
+    try { openTrack(self.IGC.parse(await self.Flights.text(f.id)), f.name); remember(); }
+    catch { fail('Uložený let se nepodařilo otevřít. Přidej IGC soubor znovu.'); }
+    listFlights();
+  }
+  async function listFlights() {
+    const all = await self.Flights.list().catch(() => []);
+    $('saved').hidden = !all.length;
+    $('flights').replaceChildren(...(showAll ? all : all.slice(0, FEW)).map(f => {
+      const li = document.createElement('li'), open = document.createElement('button'), info = document.createElement('span'), del = document.createElement('button');
+      const on = f.id === S.flight;
+      li.className = on ? 'on' : ''; open.setAttribute('aria-current', on);
+      open.append(when(f.start), info);
+      info.textContent = `${mmss(f.airtime / 1000)} ve vzduchu, max. ${self.Hud.group(f.top)} m, ${f.name}`;
+      open.onclick = () => openSaved(f);
+      del.className = 'del'; del.textContent = '\u00d7'; del.setAttribute('aria-label', `Smazat let ${when(f.start)}`);
+      del.onclick = async () => { // asks by changing into a second button for a moment
+        if (S.busy) return;
+        if (!del.classList.contains('sure')) {
+          del.classList.add('sure'); del.textContent = 'Smazat?';
+          setTimeout(() => { del.classList.remove('sure'); del.textContent = '\u00d7'; }, 4000);
+          return;
+        }
+        try { await self.Flights.remove(f.id); } catch { fail('Let se nepodařilo smazat.'); }
+        listFlights();
+      };
+      li.append(open, del);
+      return li;
+    }));
+    $('more').hidden = all.length <= FEW;
+    $('more').textContent = showAll ? 'Zobrazit méně' : `Zobrazit všechny (${all.length})`;
+    return all;
+  }
+  $('more').onclick = () => { showAll = !showAll; listFlights(); };
+  async function restore() {
+    const all = await listFlights();
+    let last = null; try { last = localStorage.getItem(LAST); } catch {}
+    const f = all.find(x => x.id === last) || all[0];
+    if (f && !S.own) await openSaved(f);
   }
 
   async function loadVideo(file) {
@@ -304,13 +376,13 @@
   video.addEventListener('error', () => { if (S.file) fail('Tenhle prohlížeč video nepřehraje. Na iPhonu otevři stránku v Safari.'); });
 
   function pick(e) {
-    const f = e.target.files[0]; e.target.value = '';
+    const all = [...e.target.files], f = all[0]; e.target.value = '';
     if (!f || S.busy) return;
-    /\.igc$/i.test(f.name) || (e.target.id === 'trackFile' && !/^video\//.test(f.type)) ? loadTrack(f) : loadVideo(f);
+    /\.igc$/i.test(f.name) || (e.target.id === 'trackFile' && !/^video\//.test(f.type)) ? loadTracks(all) : loadVideo(f);
   }
   $('videoFile').onchange = $('trackFile').onchange = pick;
   addEventListener('dragover', e => e.preventDefault());
-  addEventListener('drop', e => { e.preventDefault(); if (!S.busy) for (const f of e.dataTransfer.files) /\.igc$/i.test(f.name) ? loadTrack(f) : loadVideo(f); });
+  addEventListener('drop', e => { e.preventDefault(); if (S.busy) return; const all = [...e.dataTransfer.files], igc = all.filter(f => /\.igc$/i.test(f.name)), v = all.find(f => !igc.includes(f)); if (igc.length) loadTracks(igc); if (v) loadVideo(v); });
 
   function ready() {
     $('sampleNote').hidden = S.own || !!S.file;
@@ -422,5 +494,6 @@
   const resize = new ResizeObserver(redraw); resize.observe($('frame')); resize.observe(line);
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) samplePlaying = true;
   icon(); requestAnimationFrame(tick);
+  restore().catch(() => {});
   self.app = { S, D, loadTrack, loadVideo };
 }

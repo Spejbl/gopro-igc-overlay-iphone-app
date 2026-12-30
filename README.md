@@ -7,6 +7,7 @@ Video i záznam se čtou, párují, kreslí a ukládají přímo v prohlížeči
 - **Spárování.** Podle času UTC v GPS telemetrii GoPro (`GPS5`/`GPSU` a `GPS9`). Bez signálu GPS podle hodin v kameře, jinak se start nebo přistání označí ručně.
 - **Uložení videa.** Dekóduje a kóduje WebCodecs, původní zvuk se kopíruje beze změny. Až 4K.
 - **3D mapa.** Terén z celého světa se satelitním, topografickým nebo reliéfním podkladem, načítaný z bezplatných služeb bez klíče. Služby vidí prohlíženou oblast, nikdy soubory. Bez připojení se trať kreslí nad prázdnou mřížkou. Na mapě jsou i přístroje z videa s výškou nad terénem, tlačítko Data je skryje. Přehrávání začíná startem a trať se kreslí postupně; jde zobrazit i jen posledních 5 minut nebo celou trať.
+- **Moje lety.** Přidané IGC záznamy se ukládají do prohlížeče (IndexedDB) i s ručním umístěním videa. Videa se kvůli velikosti neukládají.
 
 Nic se nesestavuje. Při každém vydání zvyš číslo v `?v=` a `#version` v `index.html`, aby prohlížeče nemíchaly staré a nové soubory. Složku stačí servírovat přes HTTPS (nebo `localhost`):
 
